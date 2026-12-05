@@ -1,0 +1,219 @@
+{
+  "$comment": "Golden vectors for ProductCard.price_headline (catalog.proto PriceHeadline, 0.10.0). Every implementation that writes or reads a headline (fc-coordinator's card mapping, fc-mobile) must agree with every case. `headline` is the PriceHeadline in proto JSON (camelCase; an unset optional field is absent, and store_count 0 is absent as proto3 writes it), or null when the card carries none. `wellFormed` says whether it keeps every rule in the PriceHeadline comment; a reader treats one that breaks any rule as absent and never repairs it. `checks`: what a client shows for the card at instant `at`: `shown` is \"none\" (no price), \"from\" (one price, approx_usd_from) or \"range\" (approx_usd_from to approx_usd_to). A headline is not shown at or after its fresh_until, online or offline. How the client formats the amount (currency sign, rounding) is the client's; these vectors fix only which amounts it shows.",
+  "cases": [
+    {
+      "name": "single edition: from X, a yen offer",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "approxUsdFrom": "85.33", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-02T09:00:00.000000Z", "storeCount": 2 },
+      "wellFormed": true,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "from", "approxUsdFrom": "85.33" } } ]
+    },
+    {
+      "name": "range: two editions priced, Y above X, native currencies differ",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33","approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-02T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": true,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "range", "approxUsdFrom": "85.33", "approxUsdTo": "129.99" } } ]
+    },
+    {
+      "name": "absent: no confident price",
+      "headline": null,
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "from only: two editions priced with Y equal to X, so no to fields",
+      "headline": { "fromAmount": "15000", "fromCurrency": "JPY", "fromStore": "hobbysearch", "approxUsdFrom": "100.00", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-04T09:00:00.000000Z", "storeCount": 2 },
+      "wellFormed": true,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "from", "approxUsdFrom": "100.00" } } ]
+    },
+    {
+      "name": "stale offline: shown just before fresh_until, hidden at it and after",
+      "headline": { "fromAmount": "34980", "fromCurrency": "JPY", "fromStore": "solaris", "approxUsdFrom": "233.20", "fxMonth": "2026-11", "asOf": "2026-11-30T09:00:00.000000Z", "freshUntil": "2026-12-02T09:00:00.000000Z", "storeCount": 1 },
+      "wellFormed": true,
+      "checks": [
+        { "at": "2026-12-02T08:59:59.999000Z", "expect": { "shown": "from", "approxUsdFrom": "233.20" } },
+        { "at": "2026-12-02T09:00:00.000000Z", "expect": { "shown": "none" } },
+        { "at": "2026-12-05T09:00:00.000000Z", "expect": { "shown": "none" } }
+      ]
+    },
+    {
+      "name": "malformed: to_amount without approx_usd_to",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33","fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-02T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: approx_usd_to not above approx_usd_from (equal; the server sends from only then)",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "85.33", "toCurrency": "USD", "toStore": "solaris","approxUsdFrom": "85.33", "approxUsdTo": "85.330", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-02T09:00:00.000000Z", "storeCount": 2 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: an exponent in from_amount",
+      "headline": { "fromAmount": "1.28e4", "fromCurrency": "JPY", "fromStore": "amiami", "approxUsdFrom": "85.33", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-02T09:00:00.000000Z", "storeCount": 1 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: a zero amount",
+      "headline": { "fromAmount": "0.00", "fromCurrency": "USD", "fromStore": "amiami", "approxUsdFrom": "0.00", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-02T09:00:00.000000Z", "storeCount": 1 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: fx_month 13",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "approxUsdFrom": "85.33", "fxMonth": "2026-13", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-02T09:00:00.000000Z", "storeCount": 1 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: store_count 0 (absent on the wire)",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "approxUsdFrom": "85.33", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-02T09:00:00.000000Z" },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: fresh_until not after as_of",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "approxUsdFrom": "85.33", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-01T09:00:00.000000Z", "storeCount": 1 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T08:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: as_of not canonical (no fractional digits)",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "approxUsdFrom": "85.33", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00Z", "freshUntil": "2026-12-02T09:00:00.000000Z", "storeCount": 1 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: currency in lowercase",
+      "headline": { "fromAmount": "12800", "fromCurrency": "jpy", "fromStore": "amiami", "approxUsdFrom": "85.33", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-02T09:00:00.000000Z", "storeCount": 1 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "limit of 30 days: shown with a three-week-old as_of",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-11-10T09:00:00.000000Z", "freshUntil": "2026-12-10T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": true,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "range", "approxUsdFrom": "85.33", "approxUsdTo": "129.99" } } ]
+    },
+    {
+      "name": "range past float precision: approx_usd_to one cent above",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "99999999999999999.98", "approxUsdTo": "99999999999999999.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": true,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "range", "approxUsdFrom": "99999999999999999.98", "approxUsdTo": "99999999999999999.99" } } ]
+    },
+    {
+      "name": "malformed: a sign in from_amount",
+      "headline": { "fromAmount": "-5", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: a trailing point in from_amount",
+      "headline": { "fromAmount": "85.", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: grouping in from_amount",
+      "headline": { "fromAmount": "12,800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: a leading zero in from_amount",
+      "headline": { "fromAmount": "0128", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: from_amount empty (absent on the wire)",
+      "headline": { "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: an exponent in to_amount",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "1e3", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: an exponent in approx_usd_from, no to fields",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "approxUsdFrom": "8e1", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: to_currency in lowercase",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "usd", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: to_amount without to_currency",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: approx_usd_to without to_amount",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: the other to fields without to_store",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: to_store without the other to fields",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toStore": "solaris", "approxUsdFrom": "85.33", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: to_store empty",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: the to fields set but empty",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "", "toCurrency": "", "toStore": "", "approxUsdFrom": "85.33", "approxUsdTo": "", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: from_store empty (absent on the wire)",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: as_of without a zone",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: fresh_until without a zone",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: fresh_until with an offset",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-12-01T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000+09:00", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    },
+    {
+      "name": "malformed: as_of on a day that does not exist",
+      "headline": { "fromAmount": "12800", "fromCurrency": "JPY", "fromStore": "amiami", "toAmount": "129.99", "toCurrency": "USD", "toStore": "solaris", "approxUsdFrom": "85.33", "approxUsdTo": "129.99", "fxMonth": "2026-11", "asOf": "2026-02-30T09:00:00.000000Z", "freshUntil": "2026-12-31T09:00:00.000000Z", "storeCount": 3 },
+      "wellFormed": false,
+      "checks": [ { "at": "2026-12-01T12:00:00.000000Z", "expect": { "shown": "none" } } ]
+    }
+  ]
+}

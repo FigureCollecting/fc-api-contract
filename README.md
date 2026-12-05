@@ -90,6 +90,7 @@ golden/import-vectors.json           replayed server scenarios, re-imports and r
 golden/display-vectors.json          display restriction cases: scope, level and viewer context
 golden/photo-pick-vectors.json       photo pick pushes (valid, bad id, DELETE), what is shown, and last-writer-wins orders
 golden/account-pref-vectors.json     theme, case look and recent searches: pushes and last-writer-wins orders per family
+golden/price-headline-vectors.json   card price headlines: from, range, none, stale at fresh_until, malformed
 schemas/                             JSON Schemas for the facet payloads, one per family, closed forever
 scripts/buf-breaking.sh              buf breaking against the previous v* tag
 scripts/schema-growth.ts             no published payload schema gains a property
@@ -189,6 +190,18 @@ size when that is at most 2,048 px (cap 4,096). A client composites a photo tier
 same `long_edge_px`. A tier has no status of its own: whatever withholds an image withholds its tiers, and mask
 tiers travel inside the mask, so `no_mask` drops them (`golden/display-vectors.json` `tiers`). The address is
 the raw `sha256`, fetched at the public media base like `url`; an image without tiers is drawn from `url`.
+
+## Price headline
+
+`ProductCard.price_headline` (0.10.0, additive: field 17, a `PriceHeadline`, nothing moved) is the card's
+price: "from X", or "X to Y" for an entry with more than one edition. X is the lowest price in new condition
+that is truly available, paid in full and confidently matched, across the head's stores and editions; Y is the
+highest of the per-edition lowest prices and is sent, with its store, only when its US dollar value is above X's
+to the cent. Amounts are decimal strings in the store's own currency, with approximate US dollar values for
+sorting and filtering. Prices are not entitlement-gated. How old a price may be is the server's setting: a
+client shows the price's age from `as_of` and never shows the headline at or after `fresh_until`, online or
+offline. Absent means no confident price within that limit; a malformed headline reads as absent.
+`golden/price-headline-vectors.json` has the cases.
 
 ## Product kind
 

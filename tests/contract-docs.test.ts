@@ -1013,6 +1013,7 @@ describe('package', () => {
       './golden/display-vectors.json',
       './golden/photo-pick-vectors.json',
       './golden/account-pref-vectors.json',
+      './golden/price-headline-vectors.json',
       './schemas/*',
     ]) {
       expect(pkg.exports, key).toHaveProperty([key]);
