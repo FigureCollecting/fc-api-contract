@@ -193,13 +193,14 @@ the raw `sha256`, fetched at the public media base like `url`; an image without 
 
 ## Price headline
 
-`ProductCard.price_headline` (0.11.0, additive: field 17, a `PriceHeadline`, nothing moved) is the card's
-price: "from X", or "X to Y" for an entry with more than one edition. X is the lowest price that is truly
-available, paid in full and confidently matched, across the head's stores and editions; Y is the highest of the
-per-edition lowest prices and is sent only when it is above X. Amounts are decimal strings in the store's own
-currency, with approximate US dollar values for sorting and filtering. Prices are not entitlement-gated. A card
-is cached offline, so the headline carries `fresh_until` and a client never shows it at or after that instant.
-Absent means no confident price, never a stale one; a malformed headline reads as absent.
+`ProductCard.price_headline` (0.10.0, additive: field 17, a `PriceHeadline`, nothing moved) is the card's
+price: "from X", or "X to Y" for an entry with more than one edition. X is the lowest price in new condition
+that is truly available, paid in full and confidently matched, across the head's stores and editions; Y is the
+highest of the per-edition lowest prices and is sent, with its store, only when its US dollar value is above X's
+to the cent. Amounts are decimal strings in the store's own currency, with approximate US dollar values for
+sorting and filtering. Prices are not entitlement-gated. How old a price may be is the server's setting: a
+client shows the price's age from `as_of` and never shows the headline at or after `fresh_until`, online or
+offline. Absent means no confident price within that limit; a malformed headline reads as absent.
 `golden/price-headline-vectors.json` has the cases.
 
 ## Product kind

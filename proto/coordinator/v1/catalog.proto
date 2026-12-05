@@ -100,15 +100,15 @@
 // carries, since a restriction may have been added since.
 // golden/display-vectors.json has the cases.
 //
-// PRICES (0.11.0). A card may carry price_headline: one price, or a range,
+// PRICES (0.10.0). A card may carry price_headline: one price, or a range,
 // for the product across every store the spine holds (PriceHeadline). Prices
-// are not entitlement-gated, unlike inventory: every viewer is sent the same
-// headline. A card is cached on the phone, so a headline carries fresh_until,
-// and a client never shows one at or after its fresh_until, online or
-// offline. An absent price_headline means no confident price: never a stale
-// or last-known one in its place. The per-store prices stay on
-// CompareService; the headline is the only place prices are combined across
-// stores and editions. golden/price-headline-vectors.json has the cases.
+// are not entitlement-gated, unlike inventory. How old a price may be is the
+// server's setting and can change: a client assumes no number of days. It
+// shows the price's age from as_of, and never shows a headline at or after
+// its fresh_until, online or offline. An absent price_headline means no
+// confident price within that limit: the client shows none, never an older
+// one it holds. The per-store prices stay on CompareService.
+// golden/price-headline-vectors.json has the cases.
 // ============================================================================
 
 syntax = "proto3";
@@ -238,38 +238,42 @@ message ProductCard {
   // from, for a client that wants to say it. Absent when the source states none.
   CardText category = 16;
 
-  // The card's price (PriceHeadline, 0.11.0). Absent means no confident price:
-  // the client shows none, never an older one it holds (PRICES above).
+  // The card's price (PriceHeadline, 0.10.0). PRICES above says what an absent
+  // one means.
   optional PriceHeadline price_headline = 17;
 }
 
 // ---------------------------------------------------------------------------
 // PriceHeadline — the card's price: "from X", or "X to Y" for an entry with
-// more than one edition (0.11.0).
+// more than one edition (0.10.0).
 //
-// X is the lowest price that is truly available, paid in full and confidently
-// matched, across every store of the head and every edition it covers:
-// orderable now on a fresh read, a full price (an early-bird or promotional
-// price counts, being a full price one can pay), from a store, never a
-// cataloguer, on an offer matched to this head with confidence. Deposits
-// never count; shipping and duty are never added. Y, sent only for an entry
-// with more than one edition, is the highest of the per-edition lowest
-// prices, never the highest single offer; it is sent only when it is above
-// X, so an entry whose editions cost the same reads "from X". Never a range
-// for a head whose own listing covers several editions it cannot tell apart.
-// Offers are ranked on their approximate US dollar value; the amounts sent
-// are the offers' own, in the store's currency.
+// X is the lowest price in new condition that is truly available, paid in full
+// and confidently matched, across every store of the head and every edition it
+// covers: orderable at its last read, with the price read and the availability
+// read both within the server's age limit, a full price (an early-bird or
+// promotional price counts, being a full price one can pay), from a store,
+// never a cataloguer, on an offer matched to this head with confidence.
+// Deposits never count; shipping and duty are never added. Y, sent only for an
+// entry with more than one edition, is the highest of the per-edition lowest
+// prices, never the highest single offer; it is sent only when approx_usd_to,
+// as sent, is above approx_usd_from, so when the editions cost the same or
+// round to the same US cent the to fields are absent and the card reads
+// "from X". Never a range for a head whose own listing covers several editions
+// it cannot tell apart. Offers are ranked on their approximate US dollar value;
+// the amounts sent are the offers' own, in the store's currency.
 //
 // A reader that finds any rule below broken treats the whole headline as
 // absent; it never repairs or guesses.
-// - Amounts are decimal strings: digits, an optional point and digits, no
-//   sign, no exponent, no grouping, and above zero. A client never does float
-//   arithmetic on an amount it shows.
+// - Amounts are decimal strings: digits, an optional point and digits, no zero
+//   before another digit of the whole part, no sign, no exponent, no grouping,
+//   and above zero. A client never does float arithmetic on an amount it shows.
 // - Currencies are ISO 4217 codes, three capital letters.
-// - to_amount, to_currency and approx_usd_to are all set or all unset, and
-//   when set approx_usd_to is above approx_usd_from.
+// - from_store is not empty, nor is to_store when set, and neither starts or
+//   ends with a space.
+// - to_amount, to_currency, to_store and approx_usd_to are all set or all
+//   unset, and when set approx_usd_to is above approx_usd_from.
 // - fx_month is "YYYY-MM"; as_of and fresh_until are canonical instants (UTC,
-//   six fractional digits), and fresh_until is after as_of.
+//   six fractional digits, a date that exists), and fresh_until is after as_of.
 // - store_count is at least 1.
 // golden/price-headline-vectors.json has the cases.
 // ---------------------------------------------------------------------------
@@ -286,6 +290,10 @@ message PriceHeadline {
   optional string to_amount = 4;
   optional string to_currency = 5;
 
+  // The site key of the store Y is from, as from_store is for X; the two may
+  // be the same store. Set exactly when to_amount is.
+  optional string to_store = 12;
+
   // X and Y in US dollars at the fx_month rates: approximate, the value a
   // client sorts and filters on. approx_usd_to is set exactly when to_amount is.
   string approx_usd_from = 6;
@@ -296,11 +304,12 @@ message PriceHeadline {
   // months before the month of as_of.
   string fx_month = 8;
 
-  // The oldest instant the reads behind X and Y rest on.
+  // The oldest instant the reads behind X and Y rest on. The age a client
+  // shows is counted from it.
   string as_of = 9;
 
   // fresh_until is the earliest instant at which the price read or the
-  // availability read behind X or Y leaves its freshness horizon. A client
+  // availability read behind X or Y reaches the server's age limit. A client
   // does not show the headline at or after it, whatever else it holds; it
   // shows no price until a fresh card arrives.
   string fresh_until = 10;
