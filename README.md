@@ -284,25 +284,31 @@ that mints the id and the server that logs it agree on which values are malforme
 failed in the app and where in its own bundled code, with the trace ids of the requests that led up to it.
 It has no free text. Every field is an enum, a bounded number, a bool or a string of a fixed shape
 (`report.proto` lists each bound), so a figure name, a search term, a barcode or an email has no field
-to ride in. `validateClientReport()` is the one check, run by the app before it sends and by the server
-on what it receives; it returns null or the first broken rule's id from `REPORT_RULES`.
-`golden/report-vectors.json` holds a valid and an invalid case for every rule, and
-`golden/report-canaries.json` the user data no field may carry. A shape check cannot tell a value made
-to fit a shape from a real one (a barcode fits an asset name's characters), so keeping runtime text out
-of `frames.asset` is the app's job. `mintReportId()` draws a report id from a CSPRNG; `isReportId()`
-checks one.
+to ride in. `validateSubmitRequest()` is the one check, run by the app before it sends and by the server
+on what it receives (`validateClientReport()` checks the report alone); it returns null or a rule id
+from `REPORT_RULES`. A field the contract does not have is rejected (`report.unknown_field`) in JSON and
+in binary, so the server decodes with `ignoreUnknownFields: false`, not Connect's lenient default.
+`golden/report-vectors.json` holds a valid and an invalid case for every rule, binary bodies included,
+and `golden/report-canaries.json` the user data no field may carry. `mintReportId()` draws a report id
+from a CSPRNG; `isReportId()` checks one.
+
+A shape check cannot tell a value made to fit a shape from a real one, so two fields rely on the app.
+An email, a figure name or a barcode can be made to fit an asset name, and a uuid or an EAN-8 its hash,
+so the app sends only files its own build emitted. Hex taken from an id fits a trace id, so the app
+sends only trace ids it minted itself for the signed-in account.
 
 The validator is hand-written rather than protovalidate annotations. An annotated proto embeds
 `buf/validate/validate.proto`: in `@bufbuild/protovalidate` 1.3.2 its descriptor module alone is
-15,273 bytes gzipped (85,367 raw), and the runtime's own modules another 50,297 bytes gzipped before
-its CEL and RE2 dependencies, against an 8 KB budget for the app.
+15,273 bytes with gzip -9 (85,367 raw), and the runtime's own modules another 50,297 bytes with gzip -9
+before its CEL and RE2 dependencies, against an 8 KB budget for the app.
 
 **Log keys (frozen).** The server writes an accepted report as one line whose keys are `report_` + the
 field name, and two keys of its own. `report_id` is already prefixed, so it is not prefixed twice. Each
 list is printed as one JSON string: `report_frames` as a list of `{"asset","line","col"}` objects,
 `report_traces` as a list of trace ids. Enum values are logged by name without their prefix
-(`SYNC_PASS`). A key is added only with a new field; none is renamed or reused. Type: `s` string,
-`n` number, `b` bool.
+(`SYNC_PASS`). `reportLogFields()` returns the 13 field values exactly as they are logged, so the line
+is never a print of the message. A key is added only with a new field; none is renamed or reused. Type:
+`s` string, `n` number, `b` bool.
 
 | Key | Type | Value |
 |---|---|---|

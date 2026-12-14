@@ -1,15 +1,17 @@
 // The checks of an error report (report.proto). One validator, so the app that sends a report and
 // the server that logs it agree on which reports are valid, and on the rule id a broken one names.
 
-import type { ClientReport } from './gen/coordinator/v1/report_pb.js';
+import type { ClientReport, SubmitRequest } from './gen/coordinator/v1/report_pb.js';
 import { ReportConnectCode, ReportDevice, ReportErrorClass, ReportKind, ReportRoute } from './gen/coordinator/v1/report_pb.js';
 import { isTraceId } from './origin-trace.js';
 
 export const MAX_REPORT_FRAMES = 10;
 export const MAX_REPORT_TRACES = 8;
 export const MAX_REPORT_REPEATS = 999;
-/** How far `minute` may be from the server's clock, either side: 15 days, in minutes. */
-export const REPORT_MINUTE_WINDOW = 15 * 24 * 60;
+/** How far `minute` may be before the server's clock: 15 days, in minutes. */
+export const REPORT_MINUTE_PAST = 15 * 24 * 60;
+/** How far `minute` may be after the server's clock (a device clock running ahead): 1 day, in minutes. */
+export const REPORT_MINUTE_FUTURE = 24 * 60;
 const MAX_FRAME_POSITION = 9_999_999;
 
 /**
@@ -34,9 +36,10 @@ export const REPORT_LOG_KEYS = Object.freeze([
   'report_limit',
 ] as const);
 
-/** Every rule id validateClientReport() can return, in the order it checks them. */
+/** Every rule id validateSubmitRequest() and validateClientReport() can return, in the order they check them. */
 export const REPORT_RULES = Object.freeze([
   'report.missing',
+  'report.unknown_field',
   'report_id.shape',
   'report_id.all_digits',
   'kind.unset',
@@ -103,14 +106,32 @@ function enumRule<F extends string>(field: F, value: unknown, known: Set<number>
   return typeof value === 'number' && known.has(value) ? null : `${field}.unknown`;
 }
 
+/** Whether a decoded message kept fields its schema does not have (binary keeps them in $unknown). */
+const hasUnknown = (message: unknown) => {
+  const unknown = (message as { $unknown?: unknown } | null | undefined)?.$unknown;
+  return Array.isArray(unknown) && unknown.length > 0;
+};
+
+/**
+ * Checks a whole SubmitRequest: an unknown field on the request itself, then validateClientReport()
+ * on its report. This is the check the server runs on every request.
+ */
+export function validateSubmitRequest(request: SubmitRequest | undefined, nowMs: number = Date.now()): ReportRule | null {
+  if (request === undefined || request === null) return 'report.missing';
+  if (hasUnknown(request)) return 'report.unknown_field';
+  return validateClientReport(request.report, nowMs);
+}
+
 /**
  * Checks a report against every rule of report.proto. Returns null when it is valid, else the id of
- * the first broken rule in field-number order (REPORT_RULES). Never throws, whatever it is given.
- * `nowMs` is the clock `minute` is judged against.
+ * the first broken rule (REPORT_RULES): an unknown field on the report or any frame first, then each
+ * field in field-number order. Never throws on anything a decode produces. `nowMs` is the clock
+ * `minute` is judged against.
  */
 export function validateClientReport(report: ClientReport | undefined, nowMs: number = Date.now()): ReportRule | null {
   if (report === undefined || report === null) return 'report.missing';
   const r = report as unknown as Record<string, unknown>;
+  if (hasUnknown(r) || (Array.isArray(r.frames) && (r.frames as unknown[]).some(hasUnknown))) return 'report.unknown_field';
 
   if (typeof r.reportId !== 'string' || !REPORT_ID.test(r.reportId)) return 'report_id.shape';
   if (ALL_DIGITS.test(r.reportId)) return 'report_id.all_digits';
@@ -139,8 +160,54 @@ export function validateClientReport(report: ClientReport | undefined, nowMs: nu
   const device = enumRule('device', r.device, DEVICES);
   if (device) return device;
 
-  const nowMinute = Math.floor(nowMs / 60_000);
-  if (!isUint(r.minute, 1, 0xffff_ffff) || Math.abs((r.minute as number) - nowMinute) > REPORT_MINUTE_WINDOW) return 'minute.window';
+  // Written so that a clock that is not a number (NaN) fails the check rather than passing it.
+  const ahead = (r.minute as number) - Math.floor(nowMs / 60_000);
+  if (!isUint(r.minute, 1, 0xffff_ffff) || !(ahead >= -REPORT_MINUTE_PAST && ahead <= REPORT_MINUTE_FUTURE)) return 'minute.window';
   if (!isUint(r.repeats, 0, MAX_REPORT_REPEATS)) return 'repeats.range';
   return null;
+}
+
+/** The 13 field values of an accepted report's log line, keyed as REPORT_LOG_KEYS. */
+export type ReportLogFields = {
+  report_id: string;
+  report_kind: string;
+  report_error_class: string;
+  report_connect_code: string;
+  report_http_status: number;
+  report_route: string;
+  report_frames: string;
+  report_traces: string;
+  report_build_id: string;
+  report_online: boolean;
+  report_device: string;
+  report_minute: number;
+  report_repeats: number;
+};
+
+/** An enum value's name without its prefix (`SYNC_PASS`); the number as text if it has no name. */
+const enumName = (e: Record<number, string>, value: number) => e[value] ?? String(value);
+
+/**
+ * The field values of the log line the server writes for an accepted report (README: Error reports),
+ * exactly as they are logged: enums by name without prefix, each list as one compact JSON string,
+ * frames as `{asset, line, col}` objects. Built field by field, so nothing else of the message (its
+ * type name, an unknown field) can reach the line. Call it only on a report validateClientReport()
+ * accepted.
+ */
+export function reportLogFields(report: ClientReport): ReportLogFields {
+  return {
+    report_id: report.reportId,
+    report_kind: enumName(ReportKind, report.kind),
+    report_error_class: enumName(ReportErrorClass, report.errorClass),
+    report_connect_code: enumName(ReportConnectCode, report.connectCode),
+    report_http_status: report.httpStatus,
+    report_route: enumName(ReportRoute, report.route),
+    report_frames: JSON.stringify(report.frames.map(({ asset, line, col }) => ({ asset, line, col }))),
+    report_traces: JSON.stringify([...report.traces]),
+    report_build_id: report.buildId,
+    report_online: report.online,
+    report_device: enumName(ReportDevice, report.device),
+    report_minute: report.minute,
+    report_repeats: report.repeats,
+  };
 }

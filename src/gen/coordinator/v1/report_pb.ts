@@ -11,12 +11,22 @@
 // a function name or anything the user typed: those are where a figure name,
 // a search term, a barcode or an email address would ride. The four strings
 // are checked against their shapes, and validateClientReport() in this
-// package is the one check: the client runs it before it sends and the
-// server runs it on what it receives, so both agree on what is valid. It
-// returns null or one fixed rule id (REPORT_RULES), the first broken rule in
-// field-number order. A shape check cannot tell a string that merely fits the
-// shape (an asset name a search term was made to look like) from a real one:
-// keeping runtime text out of these fields is the client's job.
+// package is the one check of a report (validateSubmitRequest() of the whole
+// request): the client runs it before it sends and the server runs it on
+// what it receives, so both agree on what is valid. It returns null or one
+// fixed rule id (REPORT_RULES): report.unknown_field when the request, the
+// report or a frame carries a field this file does not have, else the first
+// broken rule in field-number order.
+//
+// SHAPE LIMITS. A shape check cannot tell a value that merely fits a shape
+// from a real one, so two fields rely on the client:
+//   asset   a name shaped like an email or a figure name with its other
+//           characters made underscores, a barcode, or a uuid or EAN-8 in
+//           the hash slot all fit. The client checks each frame against the
+//           list of chunks its own build emitted and leaves out any other.
+//   traces  hex taken from a uuid, an account id or a padded barcode fits a
+//           trace id. The client sends only trace ids it minted itself for
+//           the signed-in account.
 //
 // THE FIELDS AND THEIR BOUNDS (the validator enforces each one):
 //   report_id     ^R[0-9A-HJKMNP-TV-Z]{8}$ (R and 8 Crockford base32
@@ -39,21 +49,28 @@
 //   build_id      ^(sha-[0-9a-f]{7}(-next)?|dev)$, the app build.
 //   online        whether the device said it was online.
 //   device        set, a known value.
-//   minute        epoch minutes when the failure happened, within 15 days
-//                 of the server's clock either side (21,600 minutes).
+//   minute        epoch minutes when the failure happened, from 15 days
+//                 before to 1 day after the server's clock (21,600 and
+//                 1,440 minutes).
 //   repeats       at most 999: how many more times the same failure happened
 //                 before the report was sent.
 //
 // ON THE SERVER. Submit is a signed-in call like any other. The server:
-//   1. answers a report that fails validateClientReport() INVALID_ARGUMENT
-//      with a fixed message, the same for every rule, and writes one line
-//      with the rule id; it never echoes, logs or traces the bytes of a
-//      rejected report. An unknown field, in JSON or binary, is rejected too.
+//   1. decodes ReportService with ignoreUnknownFields: false (Connect's
+//      default is true, which drops an unknown JSON key unseen) and runs
+//      validateSubmitRequest() on every request. It answers a request that
+//      fails INVALID_ARGUMENT with a fixed message, the same for every rule,
+//      and writes one line with the rule id; it never echoes, logs or traces
+//      the bytes of a rejected report. An unknown field, in JSON or binary,
+//      is rejected too.
 //   2. answers RESOURCE_EXHAUSTED past its limits (per device, per account
 //      and overall), and writes one line naming only which limit.
 //   3. writes one line per accepted report from the allow-listed log keys
-//      (README: Error reports), each list as one JSON string; a repeat of a
-//      report_id the same account sent is answered OK and logged once.
+//      (README: Error reports), built by reportLogFields(), never by printing
+//      the message; a repeat of a report_id the same account sent is
+//      answered OK and logged once. A report stays valid for 16 days (the
+//      minute window), so the server keeps each report_id it has seen for
+//      at least 16 days.
 // The response is empty.
 //
 // ON A CLIENT. A report is sent only with the user's consent. A failed

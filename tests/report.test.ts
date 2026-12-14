@@ -1,12 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ScalarType, create, fromBinary, fromJson, toBinary, toJsonString } from '@bufbuild/protobuf';
+import { BinaryWriter, WireType } from '@bufbuild/protobuf/wire';
 import {
   ClientReportSchema,
   MAX_REPORT_FRAMES,
   MAX_REPORT_REPEATS,
   MAX_REPORT_TRACES,
   REPORT_LOG_KEYS,
-  REPORT_MINUTE_WINDOW,
+  REPORT_MINUTE_FUTURE,
+  REPORT_MINUTE_PAST,
   REPORT_RULES,
   ReportConnectCode,
   ReportDevice,
@@ -19,7 +21,9 @@ import {
   SubmitResponseSchema,
   isReportId,
   mintReportId,
+  reportLogFields,
   validateClientReport,
+  validateSubmitRequest,
   type ClientReport,
 } from '../src/index.js';
 
@@ -204,11 +208,31 @@ describe('validateClientReport', () => {
   it('names report.missing when the request carries no report', () => {
     expect(validateClientReport(undefined, NOW_MS)).toBe('report.missing');
     expect(validateClientReport(fromJson(SubmitRequestSchema, {}).report, NOW_MS)).toBe('report.missing');
+    expect(validateClientReport(null as unknown as ClientReport, NOW_MS)).toBe('report.missing');
+    expect(validateSubmitRequest(undefined, NOW_MS)).toBe('report.missing');
+    expect(validateSubmitRequest(null as unknown as undefined, NOW_MS)).toBe('report.missing');
+    expect(validateSubmitRequest(fromJson(SubmitRequestSchema, {}), NOW_MS)).toBe('report.missing');
   });
 
   it('defaults now to the clock', () => {
     expect(validateClientReport(valid({ minute: Math.floor(Date.now() / 60_000) }))).toBeNull();
-    expect(validateClientReport(valid({ minute: NOW_MINUTE - 10 * REPORT_MINUTE_WINDOW }))).toBe('minute.window');
+    expect(validateClientReport(valid({ minute: NOW_MINUTE - 10 * REPORT_MINUTE_PAST }))).toBe('minute.window');
+    expect(validateSubmitRequest(create(SubmitRequestSchema, { report: valid({ minute: Math.floor(Date.now() / 60_000) }) }))).toBeNull();
+  });
+
+  it('allows minute 15 days back and 1 day ahead of now, and nothing past either', () => {
+    expect(validateClientReport(valid({ minute: NOW_MINUTE - REPORT_MINUTE_PAST }), NOW_MS)).toBeNull();
+    expect(validateClientReport(valid({ minute: NOW_MINUTE - REPORT_MINUTE_PAST - 1 }), NOW_MS)).toBe('minute.window');
+    expect(validateClientReport(valid({ minute: NOW_MINUTE + REPORT_MINUTE_FUTURE }), NOW_MS)).toBeNull();
+    expect(validateClientReport(valid({ minute: NOW_MINUTE + REPORT_MINUTE_FUTURE + 1 }), NOW_MS)).toBe('minute.window');
+  });
+
+  it('fails closed on a clock that is not a number', () => {
+    for (const now of [NaN, Infinity, 'x' as unknown as number]) {
+      expect(validateClientReport(valid({ minute: 1 }), now)).toBe('minute.window');
+      expect(validateClientReport(valid({ minute: 0xffff_ffff }), now)).toBe('minute.window');
+      expect(validateClientReport(valid(), now)).toBe('minute.window');
+    }
   });
 
   it.each([
@@ -246,6 +270,7 @@ describe('validateClientReport', () => {
   it('lists every rule it can return in REPORT_RULES, in field-number order, frozen', () => {
     expect(REPORT_RULES).toEqual([
       'report.missing',
+      'report.unknown_field',
       'report_id.shape',
       'report_id.all_digits',
       'kind.unset',
@@ -276,7 +301,8 @@ describe('validateClientReport', () => {
     expect(MAX_REPORT_FRAMES).toBe(10);
     expect(MAX_REPORT_TRACES).toBe(8);
     expect(MAX_REPORT_REPEATS).toBe(999);
-    expect(REPORT_MINUTE_WINDOW).toBe(15 * 24 * 60);
+    expect(REPORT_MINUTE_PAST).toBe(15 * 24 * 60);
+    expect(REPORT_MINUTE_FUTURE).toBe(24 * 60);
   });
 
   it('treats a value of the wrong runtime type as a broken field, never a throw', () => {
@@ -308,7 +334,7 @@ describe('the largest valid report', () => {
     traces: Array.from({ length: MAX_REPORT_TRACES }, (_, i) => `${'f'.repeat(31)}${i}`),
     buildId: 'sha-fffffff-next',
     device: ReportDevice.ANDROID_CHROME,
-    minute: NOW_MINUTE + REPORT_MINUTE_WINDOW,
+    minute: NOW_MINUTE + REPORT_MINUTE_FUTURE,
     repeats: MAX_REPORT_REPEATS,
   });
 
@@ -317,12 +343,15 @@ describe('the largest valid report', () => {
     expect(validateClientReport(max, NOW_MS)).toBeNull();
   });
 
-  it('prints every list as one JSON string of at most 1000 characters (the log value cap)', () => {
-    const frames = JSON.stringify(max.frames.map(({ asset, line, col }) => ({ asset, line, col })));
-    const traces = JSON.stringify(max.traces);
-    console.info(`report_frames=${frames.length} report_traces=${traces.length} characters`);
-    expect(frames.length).toBeLessThanOrEqual(1000);
-    expect(traces.length).toBeLessThanOrEqual(1000);
+  it('prints every field of its log line in at most 1000 characters (the log value cap)', () => {
+    const line = reportLogFields(max);
+    const lengths = Object.fromEntries(Object.entries(line).map(([k, v]) => [k, String(v).length]));
+    console.info(`largest report log values: ${JSON.stringify(lengths)}`);
+    for (const [key, n] of Object.entries(lengths)) expect(n, key).toBeLessThanOrEqual(1000);
+    expect(lengths.report_frames).toBe(911);
+    // A whole-message print would carry $typeName on every frame and pass the cap: the reason the
+    // projection exists.
+    expect(JSON.stringify(max.frames).length).toBeGreaterThan(1000);
   });
 
   it('encodes in at most 2 KB, binary and JSON', () => {
@@ -375,5 +404,116 @@ describe('report ids', () => {
     };
     expect(mintReportId(random)).toBe('RA0000000');
     expect(draws).toHaveLength(0);
+  });
+
+  describe('its default source', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('is crypto.getRandomValues, one 8-byte draw per id', () => {
+      const spy = vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(<T extends ArrayBufferView | null>(buf: T): T => {
+        (buf as unknown as Uint8Array).set([10, 11, 12, 13, 14, 15, 16, 17]);
+        return buf;
+      });
+      const random = vi.spyOn(Math, 'random');
+      expect(mintReportId()).toBe('RABCDEFGH');
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0]![0]).toBeInstanceOf(Uint8Array);
+      expect((spy.mock.calls[0]![0] as Uint8Array).length).toBe(8);
+      expect(random).not.toHaveBeenCalled();
+    });
+  });
+});
+
+// The log line of an accepted report, as the server writes it (README: Error reports).
+describe('reportLogFields', () => {
+  it('prints the 13 field keys in order: enums by name without prefix, lists as compact JSON', () => {
+    const line = reportLogFields(
+      valid({
+        frames: [create(ReportFrameSchema, { asset: 'assets/index-CytBImef.js', line: 1, col: 48213 })],
+        traces: ['4bf92f3577b34da6a3ce929d0e0e4736', '00000000000000000000000000000001'],
+      }),
+    );
+    expect(Object.keys(line)).toEqual(REPORT_LOG_KEYS.slice(0, 13));
+    expect(line).toEqual({
+      report_id: 'R7K2M9QX4',
+      report_kind: 'SYNC_PASS',
+      report_error_class: 'PROTOCOL_ERROR',
+      report_connect_code: 'NONE',
+      report_http_status: 0,
+      report_route: 'COLLECTION',
+      report_frames: '[{"asset":"assets/index-CytBImef.js","line":1,"col":48213}]',
+      report_traces: '["4bf92f3577b34da6a3ce929d0e0e4736","00000000000000000000000000000001"]',
+      report_build_id: 'sha-e774239',
+      report_online: true,
+      report_device: 'IOS_SAFARI',
+      report_minute: NOW_MINUTE,
+      report_repeats: 0,
+    });
+  });
+
+  it('prints empty lists as [] and never a frame field or an unknown field the frame was decoded with', () => {
+    expect(reportLogFields(valid({ frames: [], traces: [] }))).toMatchObject({ report_frames: '[]', report_traces: '[]' });
+    const frame = create(ReportFrameSchema, { asset: 'assets/index-CytBImef.js', line: 2, col: 3 });
+    frame.$unknown = [{ no: 4, wireType: WireType.LengthDelimited, data: new TextEncoder().encode('collector@example.com') }];
+    const printed = reportLogFields(valid({ frames: [frame] }));
+    expect(printed.report_frames).toBe('[{"asset":"assets/index-CytBImef.js","line":2,"col":3}]');
+    expect(JSON.stringify(printed)).not.toMatch(/typeName|unknown|collector/);
+  });
+
+  it('names every enum value by its name without prefix', () => {
+    const named = (kind: ReportKind, errorClass: ReportErrorClass, connectCode: ReportConnectCode, route: ReportRoute, device: ReportDevice) =>
+      reportLogFields(valid({ kind, errorClass, connectCode, route, device }));
+    expect(named(ReportKind.RPC, ReportErrorClass.CONNECT_ERROR, ReportConnectCode.UNAUTHENTICATED, ReportRoute.FIGURE, ReportDevice.OTHER)).toMatchObject({
+      report_kind: 'RPC',
+      report_error_class: 'CONNECT_ERROR',
+      report_connect_code: 'UNAUTHENTICATED',
+      report_route: 'FIGURE',
+      report_device: 'OTHER',
+    });
+    // A value the enum has no name for (never in an accepted report) prints as its number.
+    expect(reportLogFields(valid({ kind: 99 as ReportKind })).report_kind).toBe('99');
+  });
+});
+
+// Unknown fields over binary: protobuf-es keeps them in $unknown, and Connect's binary codec does too.
+describe('unknown fields', () => {
+  const email = 'collector@example.com';
+  const lenField = (w: BinaryWriter, no: number, text: string) => w.tag(no, WireType.LengthDelimited).string(text);
+
+  it('rejects a report carrying an unknown field, whatever its number', () => {
+    for (const no of [14, 99, 536_870_911]) {
+      const bytes = lenField(new BinaryWriter().raw(toBinary(ClientReportSchema, valid())), no, email).finish();
+      const decoded = fromBinary(ClientReportSchema, bytes);
+      expect(decoded.$unknown, String(no)).toHaveLength(1);
+      expect(validateClientReport(decoded, NOW_MS), String(no)).toBe('report.unknown_field');
+    }
+  });
+
+  it('rejects a frame carrying an unknown field', () => {
+    const frame = lenField(new BinaryWriter().raw(toBinary(ReportFrameSchema, create(ReportFrameSchema, { asset: 'assets/index-CytBImef.js', line: 1, col: 1 }))), 4, email).finish();
+    const report = new BinaryWriter().raw(toBinary(ClientReportSchema, valid({ frames: [] }))).tag(7, WireType.LengthDelimited).bytes(frame).finish();
+    const decoded = fromBinary(ClientReportSchema, report);
+    expect(decoded.frames[0]!.$unknown).toHaveLength(1);
+    expect(validateClientReport(decoded, NOW_MS)).toBe('report.unknown_field');
+  });
+
+  it('rejects a request carrying an unknown field beside a valid report', () => {
+    const request = create(SubmitRequestSchema, { report: valid() });
+    const bytes = lenField(new BinaryWriter().raw(toBinary(SubmitRequestSchema, request)), 2, email).finish();
+    const decoded = fromBinary(SubmitRequestSchema, bytes);
+    expect(validateClientReport(decoded.report, NOW_MS)).toBeNull();
+    expect(validateSubmitRequest(decoded, NOW_MS)).toBe('report.unknown_field');
+    expect(validateSubmitRequest(request, NOW_MS)).toBeNull();
+  });
+
+  it('checks unknown fields before any field rule, and treats an empty $unknown as none', () => {
+    const broken = valid({ reportId: 'x' });
+    broken.$unknown = [{ no: 99, wireType: WireType.Varint, data: new Uint8Array([1]) }];
+    expect(validateClientReport(broken, NOW_MS)).toBe('report.unknown_field');
+    const empty = valid();
+    empty.$unknown = [];
+    expect(validateClientReport(empty, NOW_MS)).toBeNull();
   });
 });

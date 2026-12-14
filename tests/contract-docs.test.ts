@@ -1187,6 +1187,29 @@ describe('report.proto (0.12.0)', () => {
     expect(text).toMatch(/A failed Submit is never itself reported/);
   });
 
+  it('rejects unknown fields in JSON and binary, and tells the server how to decode so that it does', () => {
+    expect(text).toMatch(/An unknown field, in JSON or binary, is rejected too/);
+    expect(text).toMatch(/decodes ReportService with ignoreUnknownFields: false \(Connect's default is true, which drops an unknown JSON key unseen\) and runs validateSubmitRequest\(\) on every request/);
+    expect(text).toMatch(/report\.unknown_field/);
+  });
+
+  it('states the client rules: consent, no resend after a refusal, and only the app\'s own frames', () => {
+    expect(text).toMatch(/A report is sent only with the user's consent/);
+    expect(text).toMatch(/After RESOURCE_EXHAUSTED or INVALID_ARGUMENT the client does not resend the same report/);
+    expect(text).toMatch(/A frame of any other file is left out, never sent with its URL/);
+  });
+
+  it('names the two shape limits and what the client must do about each', () => {
+    expect(text).toMatch(/SHAPE LIMITS/);
+    expect(text).toMatch(/checks each frame against the list of chunks its own build emitted/);
+    expect(text).toMatch(/sends only trace ids it minted itself for the signed-in account/);
+  });
+
+  it('bounds minute 15 days back and 1 day ahead, and tells the server how long to remember a report_id', () => {
+    expect(text).toMatch(/from 15 days before to 1 day after the server's clock/);
+    expect(text).toMatch(/keeps each report_id it has seen for at least 16 days/);
+  });
+
   it('states every bound the validator enforces', () => {
     for (const bound of [
       /\^R\[0-9A-HJKMNP-TV-Z\]\{8\}\$/,
@@ -1197,7 +1220,6 @@ describe('report.proto (0.12.0)', () => {
       /1 to 9,999,999/,
       /0 or 100 to 599/,
       /\^\(sha-\[0-9a-f\]\{7\}\(-next\)\?\|dev\)\$/,
-      /within 15 days/,
       /at most 999/,
     ]) {
       expect(text).toMatch(bound);
@@ -1236,8 +1258,30 @@ describe('README: error reports (0.12.0)', () => {
     expect(text).toMatch(/one JSON string/);
   });
 
+  it('freezes the printed form of each value and points at the one function that prints it', () => {
+    const text = section().replace(/\s+/g, ' ');
+    expect(text).toMatch(/Enum values are logged by name without their prefix \(`SYNC_PASS`\)/);
+    expect(text).toMatch(/`report_frames` as a list of `\{"asset","line","col"\}` objects/);
+    expect(text).toMatch(/`device`, `account` or `global`/);
+    expect(text).toMatch(/`reportLogFields\(\)` returns the 13 field values exactly as they are logged/);
+  });
+
+  it('names both shape limits, asset and traces, and what the app must do about each', () => {
+    const text = section().replace(/\s+/g, ' ');
+    expect(text).toMatch(/only files its own build emitted/);
+    expect(text).toMatch(/only trace ids it minted itself for the signed-in account/);
+  });
+
+  it('says unknown fields are rejected and the server must not use Connect\'s lenient default', () => {
+    const text = section().replace(/\s+/g, ' ');
+    expect(text).toMatch(/`validateSubmitRequest\(\)`/);
+    expect(text).toMatch(/`ignoreUnknownFields: false`/);
+  });
+
   it('records the protovalidate measurement behind the hand-written validator', () => {
-    expect(section().replace(/\s+/g, ' ')).toMatch(/protovalidate/);
+    const text = section().replace(/\s+/g, ' ');
+    expect(text).toMatch(/protovalidate/);
+    expect(text).toMatch(/15,273 bytes with gzip -9/);
   });
 
   it('lists report.proto and the report goldens in the layout', () => {

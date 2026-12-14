@@ -214,10 +214,13 @@ export {
   MAX_REPORT_REPEATS,
   MAX_REPORT_TRACES,
   REPORT_LOG_KEYS,
-  REPORT_MINUTE_WINDOW,
+  REPORT_MINUTE_FUTURE,
+  REPORT_MINUTE_PAST,
   REPORT_RULES,
   isReportId,
   mintReportId,
+  reportLogFields,
   validateClientReport,
+  validateSubmitRequest,
 } from './report.js';
-export type { ReportRule } from './report.js';
+export type { ReportLogFields, ReportRule } from './report.js';

@@ -1,5 +1,5 @@
 {
-  "$comment": "ClientReport cases for validateClientReport (report.proto). Each case is `base` with the keys of `with` replaced (a null value unsets the field), in proto JSON; `omit_report` means the SubmitRequest carries no report. `now_ms` is the clock every case is judged at. Each invalid case breaks exactly ONE rule and names it.",
+  "$comment": "ClientReport cases for validateClientReport (report.proto). Each case is `base` with the keys of `with` replaced (a null value unsets the field), in proto JSON; `omit_report` means the SubmitRequest carries no report. `now_ms` is the clock every case is judged at. Each invalid case breaks exactly ONE rule and names it. `binary` holds whole request bodies only the binary format can carry (unknown fields); judge them with validateSubmitRequest.",
   "now_ms": 1797249600000,
   "base": {
     "reportId": "R7K2M9QX4",
@@ -29,7 +29,7 @@
     { "name": "http_status 599, the highest status", "with": { "httpStatus": 599 } },
     { "name": "repeats 999", "with": { "repeats": 999 } },
     { "name": "minute 15 days before now", "with": { "minute": 29932560 } },
-    { "name": "minute 15 days after now", "with": { "minute": 29975760 } },
+    { "name": "minute 1 day after now", "with": { "minute": 29955600 } },
     { "name": "a report id with one letter and seven digits", "with": { "reportId": "R1234567A" } },
     { "name": "a report id of letters only", "with": { "reportId": "RZZZZZZZZ" } },
     { "name": "line and col at 1 and at 9,999,999", "with": { "frames": [{ "asset": "assets/index-CytBImef.js", "line": 1, "col": 1 }, { "asset": "assets/index-CytBImef.js", "line": 9999999, "col": 9999999 }] } },
@@ -99,6 +99,8 @@
     { "name": "a frame asset in a subfolder", "rule": "frames.asset", "with": { "frames": [{ "asset": "assets/a/index-CytBImef.js", "line": 1, "col": 1 }] } },
     { "name": "a frame asset with a 31-character name", "rule": "frames.asset", "with": { "frames": [{ "asset": "assets/useFigure_with_thirty_chars1234-CuKRhpE9.js", "line": 1, "col": 1 }] } },
     { "name": "a frame asset with a 7-character hash", "rule": "frames.asset", "with": { "frames": [{ "asset": "assets/index-CytBIme.js", "line": 1, "col": 1 }] } },
+    { "name": "a frame asset with a dot in its name", "rule": "frames.asset", "with": { "frames": [{ "asset": "assets/example.com-CytBImef.js", "line": 1, "col": 1 }] } },
+    { "name": "a frame asset with a dot in its hash", "rule": "frames.asset", "with": { "frames": [{ "asset": "assets/index-Cyt.Imef.js", "line": 1, "col": 1 }] } },
     { "name": "a frame asset that is a stylesheet", "rule": "frames.asset", "with": { "frames": [{ "asset": "assets/index-CytBImef.css", "line": 1, "col": 1 }] } },
     { "name": "a frame asset that is a source path", "rule": "frames.asset", "with": { "frames": [{ "asset": "src/sync/engine.ts", "line": 1, "col": 1 }] } },
     { "name": "a frame asset with a function name after it", "rule": "frames.asset", "with": { "frames": [{ "asset": "assets/index-CytBImef.js addFigure", "line": 1, "col": 1 }] } },
@@ -127,11 +129,28 @@
     { "name": "a build id with uppercase hex", "rule": "build_id.shape", "with": { "buildId": "sha-E774239" } },
     { "name": "a build id with another suffix", "rule": "build_id.shape", "with": { "buildId": "sha-e774239-prev" } },
     { "name": "a build id of Dev", "rule": "build_id.shape", "with": { "buildId": "Dev" } },
+    { "name": "text before dev", "rule": "build_id.shape", "with": { "buildId": "x-dev" } },
+    { "name": "a search term before dev", "rule": "build_id.shape", "with": { "buildId": "rem wedding dev" } },
+    { "name": "text before a sha build id", "rule": "build_id.shape", "with": { "buildId": "x-sha-e774239" } },
+    { "name": "text after dev", "rule": "build_id.shape", "with": { "buildId": "dev-x" } },
     { "name": "device unset", "rule": "device.unset", "with": { "device": null } },
     { "name": "device by an unknown number", "rule": "device.unknown", "with": { "device": 5 } },
     { "name": "no minute", "rule": "minute.window", "with": { "minute": null } },
     { "name": "minute 15 days and 1 minute before now", "rule": "minute.window", "with": { "minute": 29932559 } },
-    { "name": "minute 15 days and 1 minute after now", "rule": "minute.window", "with": { "minute": 29975761 } },
+    { "name": "minute 1 day and 1 minute after now", "rule": "minute.window", "with": { "minute": 29955601 } },
+    { "name": "minute 15 days after now", "rule": "minute.window", "with": { "minute": 29975760 } },
     { "name": "repeats 1000", "rule": "repeats.range", "with": { "repeats": 1000 } }
-  ]
+  ],
+  "binary": {
+    "$comment": "Whole SubmitRequest bodies in the binary format, as hex. Each invalid one is the base with one unknown field added, carrying an email, where a decoder keeps it ($unknown). JSON cannot carry these: a decoder with ignoreUnknownFields false rejects the key, and one with true drops it.",
+    "valid": [
+      { "name": "the base", "hex": "0a6d0a0952374b324d395158341004180e201130013a200a186173736574732f696e6465782d43797442496d65662e6a73100118d5f802422034626639326633353737623334646136613363653932396430653065343733364a0b7368612d653737343233395001580160f0a0a40e" }
+    ],
+    "invalid": [
+      { "name": "field 14 on the report", "rule": "report.unknown_field", "hex": "0a84010a0952374b324d395158341004180e201130013a200a186173736574732f696e6465782d43797442496d65662e6a73100118d5f802422034626639326633353737623334646136613363653932396430653065343733364a0b7368612d653737343233395001580160f0a0a40e7215636f6c6c6563746f72406578616d706c652e636f6d" },
+      { "name": "field 99 on the report", "rule": "report.unknown_field", "hex": "0a85010a0952374b324d395158341004180e201130013a200a186173736574732f696e6465782d43797442496d65662e6a73100118d5f802422034626639326633353737623334646136613363653932396430653065343733364a0b7368612d653737343233395001580160f0a0a40e9a0615636f6c6c6563746f72406578616d706c652e636f6d" },
+      { "name": "field 4 on a frame", "rule": "report.unknown_field", "hex": "0a84010a0952374b324d395158341004180e20113001422034626639326633353737623334646136613363653932396430653065343733364a0b7368612d653737343233395001580160f0a0a40e3a370a186173736574732f696e6465782d43797442496d65662e6a73100118d5f8022215636f6c6c6563746f72406578616d706c652e636f6d" },
+      { "name": "field 2 on the request", "rule": "report.unknown_field", "hex": "0a6d0a0952374b324d395158341004180e201130013a200a186173736574732f696e6465782d43797442496d65662e6a73100118d5f802422034626639326633353737623334646136613363653932396430653065343733364a0b7368612d653737343233395001580160f0a0a40e1215636f6c6c6563746f72406578616d706c652e636f6d" }
+    ]
+  }
 }
