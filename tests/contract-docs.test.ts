@@ -1131,8 +1131,8 @@ describe('README: the product kind (FIGURES-ONLY-1)', () => {
 });
 
 describe('package', () => {
-  it('is 0.10.0', () => {
-    expect(pkg.version).toBe('0.10.0');
+  it('is 0.11.0', () => {
+    expect(pkg.version).toBe('0.11.0');
   });
 
   it('runs the schema growth guard in verify, right after the proto breaking check', () => {
