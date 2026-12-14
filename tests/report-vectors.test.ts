@@ -82,9 +82,15 @@ describe('golden/report-vectors.json: binary', () => {
     expect(unknown).toHaveLength(1);
     expect(Buffer.from(unknown[0]!.data).toString('latin1')).toContain('collector@example.com');
     expect(validateSubmitRequest(decoded, vectors.now_ms)).toBe(rule);
-    // Without the unknown field it would be the valid base.
-    const known = fromJson(SubmitRequestSchema, { report: vectors.base });
-    expect(toJsonString(SubmitRequestSchema, decoded)).toBe(toJsonString(SubmitRequestSchema, known));
+    // Without the unknown field the request is valid: the unknown field is the only thing broken.
+    const known = fromJson(SubmitRequestSchema, JSON.parse(toJsonString(SubmitRequestSchema, decoded)) as JsonObject);
+    expect(validateSubmitRequest(known, vectors.now_ms)).toBeNull();
+  });
+
+  it('includes an unknown field on a frame after the first, so every frame is checked', () => {
+    const late = vectors.binary.invalid.map((c) => fromHex(c.hex).report?.frames ?? []).filter((frames) => frames.findIndex((f) => f.$unknown?.length) > 0);
+    expect(late).toHaveLength(1);
+    expect(late[0]!.findIndex((f) => f.$unknown?.length)).toBe(9);
   });
 
   it('rejects an unknown field on the report or a frame with the report-level check alone', () => {
@@ -173,6 +179,14 @@ describe('golden/report-canaries.json', () => {
       expect(trace).toMatch(/^[0-9a-f]{32}$/);
       expect(judge(withField('traces', [trace])), trace).toBeNull();
     }
+  });
+
+  it('fits a build id and a report id only in their shapes: hex or letters taken from data pass', () => {
+    // The app sets build_id only from its build constant and report_id only from mintReportId().
+    const sub = values.find(([name]) => name === 'a sub-shaped 64-hex hash')![1];
+    expect(judge(withField('buildId', `sha-${sub.slice(0, 7)}`))).toBeNull();
+    expect(judge(withField('reportId', 'R5B0C7C7E'))).toBeNull(); // the uuid canary's first characters
+    expect(judge(withField('reportId', 'R4549660A'))).toBeNull(); // the JAN canary's first digits
   });
 
   it('has no string field outside the four the canaries are tried in', () => {

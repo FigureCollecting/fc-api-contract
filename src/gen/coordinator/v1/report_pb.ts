@@ -19,14 +19,19 @@
 // broken rule in field-number order.
 //
 // SHAPE LIMITS. A shape check cannot tell a value that merely fits a shape
-// from a real one, so two fields rely on the client:
-//   asset   a name shaped like an email or a figure name with its other
-//           characters made underscores, a barcode, or a uuid or EAN-8 in
-//           the hash slot all fit. The client checks each frame against the
-//           list of chunks its own build emitted and leaves out any other.
-//   traces  hex taken from a uuid, an account id or a padded barcode fits a
-//           trace id. The client sends only trace ids it minted itself for
-//           the signed-in account.
+// from a real one, so all four string fields rely on the client:
+//   report_id  letters or digits taken from data fit (R5B0C7C7E). The
+//              client sets it only from mintReportId().
+//   build_id   hex taken from an id fits (sha-9f86d08). The client sets it
+//              only from its build constant.
+//   asset      a name shaped like an email or a figure name with its other
+//              characters made underscores, a barcode, or a uuid or EAN-8
+//              in the hash slot all fit. The client checks each frame
+//              against the list of chunks its own build emitted and leaves
+//              out any other.
+//   traces     hex taken from a uuid, an account id or a padded barcode
+//              fits a trace id. The client sends only trace ids it minted
+//              itself for the signed-in account.
 //
 // THE FIELDS AND THEIR BOUNDS (the validator enforces each one):
 //   report_id     ^R[0-9A-HJKMNP-TV-Z]{8}$ (R and 8 Crockford base32
@@ -67,8 +72,10 @@
 //      and overall), and writes one line naming only which limit.
 //   3. writes one line per accepted report from the allow-listed log keys
 //      (README: Error reports), built by reportLogFields(), never by printing
-//      the message; a repeat of a report_id the same account sent is
-//      answered OK and logged once. A report stays valid for 16 days (the
+//      the message. reportLogFields() is called only on the report of a
+//      request validateSubmitRequest() accepted, since it checks nothing
+//      itself. A repeat of a report_id the same account sent is answered OK
+//      and logged once. A report stays valid for 16 days (the
 //      minute window), so the server keeps each report_id it has seen for
 //      at least 16 days.
 // The response is empty.

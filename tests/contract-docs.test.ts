@@ -1180,7 +1180,7 @@ describe('report.proto (0.12.0)', () => {
     expect(text).toMatch(/INVALID_ARGUMENT with a fixed message/);
     expect(text).toMatch(/never echoes, logs or traces the bytes of a rejected report/);
     expect(text).toMatch(/RESOURCE_EXHAUSTED/);
-    expect(text).toMatch(/a repeat of a report_id the same account sent is answered OK and logged once/);
+    expect(text).toMatch(/A repeat of a report_id the same account sent is answered OK and logged once/);
   });
 
   it('tells a client never to report a failed Submit', () => {
@@ -1199,10 +1199,18 @@ describe('report.proto (0.12.0)', () => {
     expect(text).toMatch(/A frame of any other file is left out, never sent with its URL/);
   });
 
-  it('names the two shape limits and what the client must do about each', () => {
+  it('names all four strings as shape-only and the one source the client takes each from', () => {
     expect(text).toMatch(/SHAPE LIMITS/);
+    expect(text).toMatch(/all four string fields rely on the client/);
+    expect(text).not.toMatch(/two fields rely on the client/);
+    expect(text).toMatch(/report_id +.*sets it only from mintReportId\(\)/);
+    expect(text).toMatch(/build_id +.*sets it only from its build constant/);
     expect(text).toMatch(/checks each frame against the list of chunks its own build emitted/);
     expect(text).toMatch(/sends only trace ids it minted itself for the signed-in account/);
+  });
+
+  it('allows reportLogFields() only on a request validateSubmitRequest() accepted', () => {
+    expect(text).toMatch(/reportLogFields\(\) is called only on the report of a request validateSubmitRequest\(\) accepted/);
   });
 
   it('bounds minute 15 days back and 1 day ahead, and tells the server how long to remember a report_id', () => {
@@ -1266,8 +1274,13 @@ describe('README: error reports (0.12.0)', () => {
     expect(text).toMatch(/`reportLogFields\(\)` returns the 13 field values exactly as they are logged/);
   });
 
-  it('names both shape limits, asset and traces, and what the app must do about each', () => {
+  it('names all four strings as shape-only, and where the app takes each from', () => {
     const text = section().replace(/\s+/g, ' ');
+    expect(text).toMatch(/so a figure name, a search term, a barcode or an email has no free-text field to ride in/);
+    expect(text).not.toMatch(/has no field to ride in/);
+    expect(text).toMatch(/all four string fields rely on the app/);
+    expect(text).toMatch(/`report_id` only from `mintReportId\(\)`/);
+    expect(text).toMatch(/`build_id` only from its build constant/);
     expect(text).toMatch(/only files its own build emitted/);
     expect(text).toMatch(/only trace ids it minted itself for the signed-in account/);
   });

@@ -283,8 +283,8 @@ that mints the id and the server that logs it agree on which values are malforme
 `ReportService.Submit` (0.12.0, additive: a new file, nothing else moved) carries one `ClientReport`: what
 failed in the app and where in its own bundled code, with the trace ids of the requests that led up to it.
 It has no free text. Every field is an enum, a bounded number, a bool or a string of a fixed shape
-(`report.proto` lists each bound), so a figure name, a search term, a barcode or an email has no field
-to ride in. `validateSubmitRequest()` is the one check, run by the app before it sends and by the server
+(`report.proto` lists each bound), so a figure name, a search term, a barcode or an email has no free-text
+field to ride in. `validateSubmitRequest()` is the one check, run by the app before it sends and by the server
 on what it receives (`validateClientReport()` checks the report alone); it returns null or a rule id
 from `REPORT_RULES`. A field the contract does not have is rejected (`report.unknown_field`) in JSON and
 in binary, so the server decodes with `ignoreUnknownFields: false`, not Connect's lenient default.
@@ -292,10 +292,12 @@ in binary, so the server decodes with `ignoreUnknownFields: false`, not Connect'
 and `golden/report-canaries.json` the user data no field may carry. `mintReportId()` draws a report id
 from a CSPRNG; `isReportId()` checks one.
 
-A shape check cannot tell a value made to fit a shape from a real one, so two fields rely on the app.
-An email, a figure name or a barcode can be made to fit an asset name, and a uuid or an EAN-8 its hash,
-so the app sends only files its own build emitted. Hex taken from an id fits a trace id, so the app
-sends only trace ids it minted itself for the signed-in account.
+A shape check cannot tell a value made to fit a shape from a real one, so all four string fields rely on
+the app. Letters or digits taken from data fit a report id, and hex taken from an id fits a build id, so
+the app sets `report_id` only from `mintReportId()` and `build_id` only from its build constant. An
+email, a figure name or a barcode can be made to fit an asset name, and a uuid or an EAN-8 its hash, so
+the app sends only files its own build emitted. Hex taken from an id fits a trace id, so the app sends
+only trace ids it minted itself for the signed-in account.
 
 The validator is hand-written rather than protovalidate annotations. An annotated proto embeds
 `buf/validate/validate.proto`: in `@bufbuild/protovalidate` 1.3.2 its descriptor module alone is
