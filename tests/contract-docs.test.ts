@@ -637,6 +637,106 @@ describe('catalog.proto: image tiers (0.8.0)', () => {
   });
 });
 
+describe('catalog.proto: image list versions (0.11.0)', () => {
+  const lv = () => prose(catalog.slice(catalog.indexOf('// LIST VERSIONS (0.11.0).'), catalog.indexOf('syntax = "proto3";')));
+  // One rule's text, from its letter to the next one's, so an assertion cannot be met by a neighbouring rule.
+  const rule = (letter: string) => {
+    const text = lv();
+    const start = text.indexOf(` ${letter}. `);
+    const next = String.fromCharCode(letter.charCodeAt(0) + 1);
+    const end = text.indexOf(` ${next}. `, start);
+    expect(start, letter).toBeGreaterThan(-1);
+    return text.slice(start, end === -1 ? undefined : end);
+  };
+
+  it('introduces the section as a server-issued strong validator, ETag-like, in the file header', () => {
+    const text = lv();
+    expect(text).toContain('LIST VERSIONS (0.11.0).');
+    expect(text).toContain('a server-issued strong validator, in the manner of an HTTP ETag');
+    expect(text).toContain('the client keeps it with exactly that list and sends it back in GetProductImagesRequest.known');
+  });
+
+  it('A: the version is opaque, bounded, and set only on a whole list for this caller', () => {
+    const a = rule('A');
+    expect(a).toContain('A version is opaque: at most 64 printable ASCII characters (0x21 to 0x7E), compared byte for byte, never parsed and never computed by a client.');
+    expect(a).toContain("The server sets it on a head only when the head's WHOLE list for this caller is in this response: a head whose list spans pages carries none on any page.");
+    expect(a).toContain('An empty version means none. A server may leave any head without one; the client then holds no version for that list and names it in no known.');
+    expect(a).toContain('Versions are issued with or without known, so a client that holds none can start.');
+  });
+
+  it('B: versioned mode only when the request carries known (orchestrator ruling Q2 a), whole heads, unchanged heads not sent', () => {
+    const b = rule('B');
+    expect(b).toContain('VERSIONED MODE only when the request carries known (at least one entry; orchestrator ruling 2026-12-14): without it the server pages exactly as before 0.11.0, and a head may span pages whatever its size.');
+    expect(b).toContain('With known, the server cuts pages only between heads, and splits a head across pages only when its list is too large for one response; a split head carries no version.');
+    expect(b).toContain('A head whose current version equals its known version is named in unchanged_head_ids, on exactly one page of the batch, and its images are not sent: it is in products on no page of the batch.');
+    expect(b).toContain('So with known a page may carry fewer image rows than page_size, or no products at all, and still have a next_page_token.');
+  });
+
+  it('C: says in so many words that ABSENCE IS NEVER UNCHANGED, and that only a complete batch is an answer', () => {
+    const c = rule('C');
+    expect(c).toContain('ABSENCE IS NEVER UNCHANGED.');
+    expect(c).toContain('A head absent from both products and unchanged_head_ids on every page of a complete batch means what it meant before 0.11.0: it has no image this caller may be shown, and the client drops every image it holds for it, whatever version it holds.');
+    expect(c).toContain('A client never reads absence as unchanged, and a server never leaves out a head to mean unchanged.');
+    expect(c).toContain('A head with no image this caller may be shown has no version and is never named unchanged.');
+    expect(c).toContain('Only a complete batch, every page followed until next_page_token is empty, is an answer: a batch that fails or is abandoned part way is no answer, and the client changes nothing it holds.');
+    expect(lv()).not.toMatch(/absent (head )?(means|is read as|counts as) unchanged/i);
+  });
+
+  it('D: unchanged only for a head named in known with exactly that version; anything else is a fault', () => {
+    const d = rule('D');
+    expect(d).toContain('A head is named unchanged only when known names it with exactly that version and the list the server would send this caller now has that version.');
+    expect(d).toContain('Unchanged means the list the client holds with that version IS the fresh list, every image of it kept.');
+    expect(d).toContain('An answer that names a head unchanged although known did not name it, or names a head both unchanged and in products, is a fault: the client treats the batch as failed and changes nothing it holds.');
+  });
+
+  it('E: the version is over the list as THIS caller is sent it, never over anything withheld', () => {
+    const e = rule('E');
+    expect(e).toContain('The version is computed over the list exactly as THIS caller is sent it (DISPLAY RESTRICTIONS), after every withholding: never over a withheld image or mask, and never over anything the caller is not sent.');
+    expect(e).toContain('Any change to what this caller would be sent, an image added, withheld or reordered, the primary promoted, a mask withheld or any field of an image, gives a different version, so a restriction added since a client stored its list is never answered unchanged.');
+    expect(e).toContain('Two lists for one head with the same version are the same list, byte for byte as sent; how the server derives a version (a collision-resistant hash) is its own and may change, which only costs a full resend.');
+    expect(e).toContain('A client stores a version only with the list it came with, from the same response, and sends it back only while it holds that list.');
+  });
+
+  it('F: bounds known and rejects anything else with INVALID_ARGUMENT, in the rule and in the error contract', () => {
+    const f = rule('F');
+    expect(f).toContain('known has at most 200 entries, each naming a head in head_ids, exactly as head_ids names it, at most once, with a version of 1 to 64 printable ASCII characters; anything else is INVALID_ARGUMENT before any spine call.');
+    expect(f).toContain('A client sends the same known with every page of a batch.');
+    const errors = prose(catalog.slice(catalog.indexOf('ERROR CONTRACT:'), catalog.indexOf('service CatalogService {')));
+    expect(errors).toContain('* a known entry that breaks LIST VERSIONS rule F (more than 200 entries, a head_id not in head_ids, a duplicate, or a version empty, over 64 characters or outside printable ASCII) -> INVALID_ARGUMENT, before any spine call.');
+  });
+
+  it('G: an older server answers in full and an older client is never sent an unchanged head', () => {
+    const g = rule('G');
+    expect(g).toContain('MIXED BUILDS. A server built before 0.11.0 ignores known and answers in full, with no version and no unchanged_head_ids: nothing is unchanged.');
+    expect(g).toContain('A client built before 0.11.0 sends no known, so it is never named an unchanged head, and it ignores version.');
+  });
+
+  it('ties the rules into DISPLAY RESTRICTIONS, the GetProductImages header and each new field', () => {
+    const display = prose(catalog.slice(catalog.indexOf('// DISPLAY RESTRICTIONS'), catalog.indexOf('// PRICES (0.10.0).')));
+    expect(display).toContain('A head GetProductImages names unchanged has a fresh list too: the one the client holds with that version (LIST VERSIONS). A head it leaves out is absent, never unchanged.');
+    const header = prose(catalog.slice(catalog.indexOf('// GetProductImages'), catalog.indexOf('message GetProductImagesRequest')));
+    expect(header).toContain('With known, pages are cut only between heads and a head the client holds may be named in unchanged_head_ids instead of being sent (LIST VERSIONS); a head absent from both is absent as above, never unchanged.');
+    const req = prose(catalog.slice(catalog.indexOf('message GetProductImagesRequest {'), catalog.indexOf('message GetProductImagesResponse {')));
+    expect(req).toContain('The lists the client holds, each with the version it came with (LIST VERSIONS). Rule F bounds it. Empty: the server pages as before 0.11.0 (rule B).');
+    const res = prose(catalog.slice(catalog.indexOf('message GetProductImagesResponse {'), catalog.indexOf('message ProductImages {')));
+    expect(res).toContain('Heads named in known whose list for this caller still has the known version (LIST VERSIONS rule D): the client keeps the list it holds. A head absent from both this and products is absent, never unchanged (rule C).');
+    const list = prose(catalog.slice(catalog.indexOf('message ProductImages {'), catalog.indexOf('// One derivative the client may show.')));
+    expect(list).toContain('The version of this list as sent (LIST VERSIONS rule A). Empty when the list spans pages or the server sets none.');
+    const known = prose(catalog.slice(catalog.indexOf('// KnownImageList')));
+    expect(known).toContain('KnownImageList — one list the client holds and the version it came with (LIST VERSIONS, 0.11.0). Declared last so the messages already shipped keep their place in the generated descriptor.');
+  });
+});
+
+describe('README: image list versions (0.11.0)', () => {
+  it('names the fields and says absence is never unchanged', () => {
+    const text = readme.replace(/\s+/g, ' ');
+    expect(text).toContain('## Image list versions');
+    expect(text).toContain('`GetProductImagesRequest.known`, `ProductImages.version` and `GetProductImagesResponse.unchanged_head_ids` (0.11.0, additive: fields 4, 3 and 3, nothing moved)');
+    expect(text).toContain('**Absence is never unchanged**');
+    expect(text).toContain('only when the request carries `known`');
+  });
+});
+
 describe('README: image tiers (0.8.0)', () => {
   it('names the fields and the rule', () => {
     const text = readme.replace(/\s+/g, ' ');

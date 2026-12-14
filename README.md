@@ -203,6 +203,18 @@ client shows the price's age from `as_of` and never shows the headline at or aft
 offline. Absent means no confident price within that limit; a malformed headline reads as absent.
 `golden/price-headline-vectors.json` has the cases.
 
+## Image list versions
+
+`GetProductImagesRequest.known`, `ProductImages.version` and `GetProductImagesResponse.unchanged_head_ids`
+(0.11.0, additive: fields 4, 3 and 3, nothing moved) let a client re-read its collection's image lists and be
+sent only the ones that changed. The server issues an opaque version with each whole list as this caller is
+sent it; the client keeps it with that list and sends it back in `known`; the server names the head in
+`unchanged_head_ids` only when the list it would send now has exactly that version, and cuts pages between heads
+only when the request carries `known`. **Absence is never unchanged**: a head missing from both `products` and
+`unchanged_head_ids` in a complete batch has no image this caller may be shown, as before. A server or client
+built before 0.11.0 ignores the fields and answers or reads in full. `catalog.proto` LIST VERSIONS rules A to G
+have the details; the version's form is the server's, so there are no golden vectors for it.
+
 ## Product kind
 
 `ProductCard.kind` and `ProductCard.category` (0.5.0, additive: fields 15 and 16, an enum and nothing moved)

@@ -97,7 +97,10 @@
 // restriction is not named, and a list, its primary and its pages read as if
 // a withheld image never existed. A client replaces a product's cached
 // images with each fresh list and drops an image or mask the list no longer
-// carries, since a restriction may have been added since.
+// carries, since a restriction may have been added since. A head
+// GetProductImages names unchanged has a fresh list too: the one the client
+// holds with that version (LIST VERSIONS). A head it leaves out is absent,
+// never unchanged.
 // golden/display-vectors.json has the cases.
 //
 // PRICES (0.10.0). A card may carry price_headline: one price, or a range,
@@ -109,6 +112,74 @@
 // confident price within that limit: the client shows none, never an older
 // one it holds. The per-store prices stay on CompareService.
 // golden/price-headline-vectors.json has the cases.
+//
+// LIST VERSIONS (0.11.0). GetProductImages can answer "unchanged" for a
+// product whose image list the client already holds, so a client that
+// re-reads its whole collection is sent only the lists that changed. This is
+// a server-issued strong validator, in the manner of an HTTP ETag: the server
+// issues a version with each whole list (ProductImages.version), the client
+// keeps it with exactly that list and sends it back in
+// GetProductImagesRequest.known, and the server names the head in
+// GetProductImagesResponse.unchanged_head_ids only when the list it would
+// send now has exactly that version. The rules:
+//
+//   A. A version is opaque: at most 64 printable ASCII characters (0x21 to
+//      0x7E), compared byte for byte, never parsed and never computed by a
+//      client. The server sets it on a head only when the head's WHOLE list
+//      for this caller is in this response: a head whose list spans pages
+//      carries none on any page. An empty version means none. A server may
+//      leave any head without one; the client then holds no version for
+//      that list and names it in no known. Versions are issued with or
+//      without known, so a client that holds none can start.
+//   B. VERSIONED MODE only when the request carries known (at least one
+//      entry; orchestrator ruling 2026-12-14): without it the server pages
+//      exactly as before 0.11.0, and a head may span pages whatever its
+//      size. With known, the server cuts pages only between heads, and
+//      splits a head across pages only when its list is too large for one
+//      response; a split head carries no version. A head whose current
+//      version equals its known version is named in unchanged_head_ids, on
+//      exactly one page of the batch, and its images are not sent: it is in
+//      products on no page of the batch. So with known a page may carry
+//      fewer image rows than page_size, or no products at all, and still
+//      have a next_page_token.
+//   C. ABSENCE IS NEVER UNCHANGED. A head absent from both products and
+//      unchanged_head_ids on every page of a complete batch means what it
+//      meant before 0.11.0: it has no image this caller may be shown, and
+//      the client drops every image it holds for it, whatever version it
+//      holds. A client never reads absence as unchanged, and a server never
+//      leaves out a head to mean unchanged. A head with no image this caller
+//      may be shown has no version and is never named unchanged. Only a
+//      complete batch, every page followed until next_page_token is empty,
+//      is an answer: a batch that fails or is abandoned part way is no
+//      answer, and the client changes nothing it holds.
+//   D. A head is named unchanged only when known names it with exactly that
+//      version and the list the server would send this caller now has that
+//      version. Unchanged means the list the client holds with that version
+//      IS the fresh list, every image of it kept. An answer that names a
+//      head unchanged although known did not name it, or names a head both
+//      unchanged and in products, is a fault: the client treats the batch
+//      as failed and changes nothing it holds.
+//   E. The version is computed over the list exactly as THIS caller is sent
+//      it (DISPLAY RESTRICTIONS), after every withholding: never over a
+//      withheld image or mask, and never over anything the caller is not
+//      sent. Any change to what this caller would be sent, an image added,
+//      withheld or reordered, the primary promoted, a mask withheld or any
+//      field of an image, gives a different version, so a restriction added
+//      since a client stored its list is never answered unchanged. Two lists
+//      for one head with the same version are the same list, byte for byte
+//      as sent; how the server derives a version (a collision-resistant
+//      hash) is its own and may change, which only costs a full resend. A
+//      client stores a version only with the list it came with, from the
+//      same response, and sends it back only while it holds that list.
+//   F. known has at most 200 entries, each naming a head in head_ids,
+//      exactly as head_ids names it, at most once, with a version of 1 to 64
+//      printable ASCII characters; anything else is INVALID_ARGUMENT before
+//      any spine call. A client sends the same known with every page of a
+//      batch.
+//   G. MIXED BUILDS. A server built before 0.11.0 ignores known and answers
+//      in full, with no version and no unchanged_head_ids: nothing is
+//      unchanged. A client built before 0.11.0 sends no known, so it is
+//      never named an unchanged head, and it ignores version.
 // ============================================================================
 
 // @generated by protoc-gen-es v2.15.0 with parameter "target=ts,import_extension=js"
@@ -123,7 +194,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file coordinator/v1/catalog.proto.
  */
 export const file_coordinator_v1_catalog: GenFile = /*@__PURE__*/
-  fileDesc("Chxjb29yZGluYXRvci92MS9jYXRhbG9nLnByb3RvEg5jb29yZGluYXRvci52MSJrCgpQcm9kdWN0UmVmEhEKB2hlYWRfaWQYASABKAlIABIQCgZndGluMTQYAiABKAlIABIxCgtzb3VyY2VfaXRlbRgDIAEoCzIaLmNvb3JkaW5hdG9yLnYxLlNvdXJjZUl0ZW1IAEIFCgNyZWYiLQoKU291cmNlSXRlbRIMCgRzaXRlGAEgASgJEhEKCW5hdGl2ZV9pZBgCIAEoCSIoCghDYXJkVGV4dBINCgV2YWx1ZRgBIAEoCRINCgVhc19vZhgCIAEoCSLTBQoLUHJvZHVjdENhcmQSDwoHaGVhZF9pZBgBIAEoCRIwCgxyZXF1ZXN0ZWRfYXMYAiADKAsyGi5jb29yZGluYXRvci52MS5Qcm9kdWN0UmVmEicKBXRpdGxlGAMgASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSLgoMbWFudWZhY3R1cmVyGAQgASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSKAoGc2VyaWVzGAUgASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSKwoJY2hhcmFjdGVyGAYgASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSJwoFc2NhbGUYByABKAsyGC5jb29yZGluYXRvci52MS5DYXJkVGV4dBIsCgpyZWxlYXNlX3ltGAggASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSDwoHZ3RpbjE0cxgJIAMoCRIvCg1jb250ZW50X2xldmVsGAogASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSFgoOZGVyaXZhdGl2ZV9pZHMYCyADKAkSFgoJaGVpZ2h0X21tGAwgASgNSACIAQESFQoId2lkdGhfbW0YDSABKA1IAYgBARIVCghkZXB0aF9tbRgOIAEoDUgCiAEBEi4KBGtpbmQYDyABKA4yGy5jb29yZGluYXRvci52MS5Qcm9kdWN0S2luZEgDiAEBEioKCGNhdGVnb3J5GBAgASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSOgoOcHJpY2VfaGVhZGxpbmUYESABKAsyHS5jb29yZGluYXRvci52MS5QcmljZUhlYWRsaW5lSASIAQFCDAoKX2hlaWdodF9tbUILCglfd2lkdGhfbW1CCwoJX2RlcHRoX21tQgcKBV9raW5kQhEKD19wcmljZV9oZWFkbGluZSLVAgoNUHJpY2VIZWFkbGluZRITCgtmcm9tX2Ftb3VudBgBIAEoCRIVCg1mcm9tX2N1cnJlbmN5GAIgASgJEhIKCmZyb21fc3RvcmUYAyABKAkSFgoJdG9fYW1vdW50GAQgASgJSACIAQESGAoLdG9fY3VycmVuY3kYBSABKAlIAYgBARIVCgh0b19zdG9yZRgMIAEoCUgCiAEBEhcKD2FwcHJveF91c2RfZnJvbRgGIAEoCRIaCg1hcHByb3hfdXNkX3RvGAcgASgJSAOIAQESEAoIZnhfbW9udGgYCCABKAkSDQoFYXNfb2YYCSABKAkSEwoLZnJlc2hfdW50aWwYCiABKAkSEwoLc3RvcmVfY291bnQYCyABKA1CDAoKX3RvX2Ftb3VudEIOCgxfdG9fY3VycmVuY3lCCwoJX3RvX3N0b3JlQhAKDl9hcHByb3hfdXNkX3RvImUKEkdldFByb2R1Y3RzUmVxdWVzdBIoCgRyZWZzGAEgAygLMhouY29vcmRpbmF0b3IudjEuUHJvZHVjdFJlZhIRCglwYWdlX3NpemUYAiABKA0SEgoKcGFnZV90b2tlbhgDIAEoCSKNAQoTR2V0UHJvZHVjdHNSZXNwb25zZRItCghwcm9kdWN0cxgBIAMoCzIbLmNvb3JkaW5hdG9yLnYxLlByb2R1Y3RDYXJkEi4KCnVucmVzb2x2ZWQYAiADKAsyGi5jb29yZGluYXRvci52MS5Qcm9kdWN0UmVmEhcKD25leHRfcGFnZV90b2tlbhgDIAEoCSJSChdHZXRQcm9kdWN0SW1hZ2VzUmVxdWVzdBIQCghoZWFkX2lkcxgBIAMoCRIRCglwYWdlX3NpemUYAiABKA0SEgoKcGFnZV90b2tlbhgDIAEoCSJkChhHZXRQcm9kdWN0SW1hZ2VzUmVzcG9uc2USLwoIcHJvZHVjdHMYASADKAsyHS5jb29yZGluYXRvci52MS5Qcm9kdWN0SW1hZ2VzEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJOCg1Qcm9kdWN0SW1hZ2VzEg8KB2hlYWRfaWQYASABKAkSLAoGaW1hZ2VzGAIgAygLMhwuY29vcmRpbmF0b3IudjEuUHJvZHVjdEltYWdlIu8CCgxQcm9kdWN0SW1hZ2USFQoNZGVyaXZhdGl2ZV9pZBgBIAEoCRIMCgRyb2xlGAIgASgJEg8KB3ByaW1hcnkYAyABKAgSFAoMY29udGVudF90eXBlGAQgASgJEg0KBXdpZHRoGAUgASgNEg4KBmhlaWdodBgGIAEoDRILCgN1cmwYByABKAkSJwoEbWFzaxgIIAEoCzIZLmNvb3JkaW5hdG9yLnYxLkltYWdlTWFzaxIfChJib3R0b21fbWFyZ2luX2ZyYWMYCSABKAFIAIgBARIxCgxjb250YWN0X2JhbmQYCiABKAsyGy5jb29yZGluYXRvci52MS5Db250YWN0QmFuZBIRCgl0aHVtYmhhc2gYCyABKAwSFgoOZG9taW5hbnRfY29sb3IYDCABKAkSKAoFdGllcnMYDSADKAsyGS5jb29yZGluYXRvci52MS5JbWFnZVRpZXJCFQoTX2JvdHRvbV9tYXJnaW5fZnJhYyJpCglJbWFnZU1hc2sSDwoHbWFza19pZBgBIAEoCRIUCgxjb250ZW50X3R5cGUYAiABKAkSCwoDdXJsGAMgASgJEigKBXRpZXJzGAQgAygLMhkuY29vcmRpbmF0b3IudjEuSW1hZ2VUaWVyIjgKC0NvbnRhY3RCYW5kEhUKDWNlbnRlcl94X2ZyYWMYASABKAESEgoKd2lkdGhfZnJhYxgCIAEoASJNChVTZWFyY2hQcm9kdWN0c1JlcXVlc3QSDQoFcXVlcnkYASABKAkSEQoJcGFnZV9zaXplGAIgASgNEhIKCnBhZ2VfdG9rZW4YAyABKAkiYAoWU2VhcmNoUHJvZHVjdHNSZXNwb25zZRItCghwcm9kdWN0cxgBIAMoCzIbLmNvb3JkaW5hdG9yLnYxLlByb2R1Y3RDYXJkEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJfCglJbWFnZVRpZXISFAoMbG9uZ19lZGdlX3B4GAEgASgNEg4KBnNoYTI1NhgCIAEoDBINCgV3aWR0aBgDIAEoDRIOCgZoZWlnaHQYBCABKA0SDQoFYnl0ZXMYBSABKA0qdAoLUHJvZHVjdEtpbmQSHAoYUFJPRFVDVF9LSU5EX1VOU1BFQ0lGSUVEEAASFwoTUFJPRFVDVF9LSU5EX0ZJR1VSRRABEhYKElBST0RVQ1RfS0lORF9HT09EUxACEhYKElBST0RVQ1RfS0lORF9NRURJQRADMrACCg5DYXRhbG9nU2VydmljZRJWCgtHZXRQcm9kdWN0cxIiLmNvb3JkaW5hdG9yLnYxLkdldFByb2R1Y3RzUmVxdWVzdBojLmNvb3JkaW5hdG9yLnYxLkdldFByb2R1Y3RzUmVzcG9uc2USZQoQR2V0UHJvZHVjdEltYWdlcxInLmNvb3JkaW5hdG9yLnYxLkdldFByb2R1Y3RJbWFnZXNSZXF1ZXN0GiguY29vcmRpbmF0b3IudjEuR2V0UHJvZHVjdEltYWdlc1Jlc3BvbnNlEl8KDlNlYXJjaFByb2R1Y3RzEiUuY29vcmRpbmF0b3IudjEuU2VhcmNoUHJvZHVjdHNSZXF1ZXN0GiYuY29vcmRpbmF0b3IudjEuU2VhcmNoUHJvZHVjdHNSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("Chxjb29yZGluYXRvci92MS9jYXRhbG9nLnByb3RvEg5jb29yZGluYXRvci52MSJrCgpQcm9kdWN0UmVmEhEKB2hlYWRfaWQYASABKAlIABIQCgZndGluMTQYAiABKAlIABIxCgtzb3VyY2VfaXRlbRgDIAEoCzIaLmNvb3JkaW5hdG9yLnYxLlNvdXJjZUl0ZW1IAEIFCgNyZWYiLQoKU291cmNlSXRlbRIMCgRzaXRlGAEgASgJEhEKCW5hdGl2ZV9pZBgCIAEoCSIoCghDYXJkVGV4dBINCgV2YWx1ZRgBIAEoCRINCgVhc19vZhgCIAEoCSLTBQoLUHJvZHVjdENhcmQSDwoHaGVhZF9pZBgBIAEoCRIwCgxyZXF1ZXN0ZWRfYXMYAiADKAsyGi5jb29yZGluYXRvci52MS5Qcm9kdWN0UmVmEicKBXRpdGxlGAMgASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSLgoMbWFudWZhY3R1cmVyGAQgASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSKAoGc2VyaWVzGAUgASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSKwoJY2hhcmFjdGVyGAYgASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSJwoFc2NhbGUYByABKAsyGC5jb29yZGluYXRvci52MS5DYXJkVGV4dBIsCgpyZWxlYXNlX3ltGAggASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSDwoHZ3RpbjE0cxgJIAMoCRIvCg1jb250ZW50X2xldmVsGAogASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSFgoOZGVyaXZhdGl2ZV9pZHMYCyADKAkSFgoJaGVpZ2h0X21tGAwgASgNSACIAQESFQoId2lkdGhfbW0YDSABKA1IAYgBARIVCghkZXB0aF9tbRgOIAEoDUgCiAEBEi4KBGtpbmQYDyABKA4yGy5jb29yZGluYXRvci52MS5Qcm9kdWN0S2luZEgDiAEBEioKCGNhdGVnb3J5GBAgASgLMhguY29vcmRpbmF0b3IudjEuQ2FyZFRleHQSOgoOcHJpY2VfaGVhZGxpbmUYESABKAsyHS5jb29yZGluYXRvci52MS5QcmljZUhlYWRsaW5lSASIAQFCDAoKX2hlaWdodF9tbUILCglfd2lkdGhfbW1CCwoJX2RlcHRoX21tQgcKBV9raW5kQhEKD19wcmljZV9oZWFkbGluZSLVAgoNUHJpY2VIZWFkbGluZRITCgtmcm9tX2Ftb3VudBgBIAEoCRIVCg1mcm9tX2N1cnJlbmN5GAIgASgJEhIKCmZyb21fc3RvcmUYAyABKAkSFgoJdG9fYW1vdW50GAQgASgJSACIAQESGAoLdG9fY3VycmVuY3kYBSABKAlIAYgBARIVCgh0b19zdG9yZRgMIAEoCUgCiAEBEhcKD2FwcHJveF91c2RfZnJvbRgGIAEoCRIaCg1hcHByb3hfdXNkX3RvGAcgASgJSAOIAQESEAoIZnhfbW9udGgYCCABKAkSDQoFYXNfb2YYCSABKAkSEwoLZnJlc2hfdW50aWwYCiABKAkSEwoLc3RvcmVfY291bnQYCyABKA1CDAoKX3RvX2Ftb3VudEIOCgxfdG9fY3VycmVuY3lCCwoJX3RvX3N0b3JlQhAKDl9hcHByb3hfdXNkX3RvImUKEkdldFByb2R1Y3RzUmVxdWVzdBIoCgRyZWZzGAEgAygLMhouY29vcmRpbmF0b3IudjEuUHJvZHVjdFJlZhIRCglwYWdlX3NpemUYAiABKA0SEgoKcGFnZV90b2tlbhgDIAEoCSKNAQoTR2V0UHJvZHVjdHNSZXNwb25zZRItCghwcm9kdWN0cxgBIAMoCzIbLmNvb3JkaW5hdG9yLnYxLlByb2R1Y3RDYXJkEi4KCnVucmVzb2x2ZWQYAiADKAsyGi5jb29yZGluYXRvci52MS5Qcm9kdWN0UmVmEhcKD25leHRfcGFnZV90b2tlbhgDIAEoCSKBAQoXR2V0UHJvZHVjdEltYWdlc1JlcXVlc3QSEAoIaGVhZF9pZHMYASADKAkSEQoJcGFnZV9zaXplGAIgASgNEhIKCnBhZ2VfdG9rZW4YAyABKAkSLQoFa25vd24YBCADKAsyHi5jb29yZGluYXRvci52MS5Lbm93bkltYWdlTGlzdCKAAQoYR2V0UHJvZHVjdEltYWdlc1Jlc3BvbnNlEi8KCHByb2R1Y3RzGAEgAygLMh0uY29vcmRpbmF0b3IudjEuUHJvZHVjdEltYWdlcxIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkSGgoSdW5jaGFuZ2VkX2hlYWRfaWRzGAMgAygJIl8KDVByb2R1Y3RJbWFnZXMSDwoHaGVhZF9pZBgBIAEoCRIsCgZpbWFnZXMYAiADKAsyHC5jb29yZGluYXRvci52MS5Qcm9kdWN0SW1hZ2USDwoHdmVyc2lvbhgDIAEoCSLvAgoMUHJvZHVjdEltYWdlEhUKDWRlcml2YXRpdmVfaWQYASABKAkSDAoEcm9sZRgCIAEoCRIPCgdwcmltYXJ5GAMgASgIEhQKDGNvbnRlbnRfdHlwZRgEIAEoCRINCgV3aWR0aBgFIAEoDRIOCgZoZWlnaHQYBiABKA0SCwoDdXJsGAcgASgJEicKBG1hc2sYCCABKAsyGS5jb29yZGluYXRvci52MS5JbWFnZU1hc2sSHwoSYm90dG9tX21hcmdpbl9mcmFjGAkgASgBSACIAQESMQoMY29udGFjdF9iYW5kGAogASgLMhsuY29vcmRpbmF0b3IudjEuQ29udGFjdEJhbmQSEQoJdGh1bWJoYXNoGAsgASgMEhYKDmRvbWluYW50X2NvbG9yGAwgASgJEigKBXRpZXJzGA0gAygLMhkuY29vcmRpbmF0b3IudjEuSW1hZ2VUaWVyQhUKE19ib3R0b21fbWFyZ2luX2ZyYWMiaQoJSW1hZ2VNYXNrEg8KB21hc2tfaWQYASABKAkSFAoMY29udGVudF90eXBlGAIgASgJEgsKA3VybBgDIAEoCRIoCgV0aWVycxgEIAMoCzIZLmNvb3JkaW5hdG9yLnYxLkltYWdlVGllciI4CgtDb250YWN0QmFuZBIVCg1jZW50ZXJfeF9mcmFjGAEgASgBEhIKCndpZHRoX2ZyYWMYAiABKAEiTQoVU2VhcmNoUHJvZHVjdHNSZXF1ZXN0Eg0KBXF1ZXJ5GAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoDRISCgpwYWdlX3Rva2VuGAMgASgJImAKFlNlYXJjaFByb2R1Y3RzUmVzcG9uc2USLQoIcHJvZHVjdHMYASADKAsyGy5jb29yZGluYXRvci52MS5Qcm9kdWN0Q2FyZBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiXwoJSW1hZ2VUaWVyEhQKDGxvbmdfZWRnZV9weBgBIAEoDRIOCgZzaGEyNTYYAiABKAwSDQoFd2lkdGgYAyABKA0SDgoGaGVpZ2h0GAQgASgNEg0KBWJ5dGVzGAUgASgNIjIKDktub3duSW1hZ2VMaXN0Eg8KB2hlYWRfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCSp0CgtQcm9kdWN0S2luZBIcChhQUk9EVUNUX0tJTkRfVU5TUEVDSUZJRUQQABIXChNQUk9EVUNUX0tJTkRfRklHVVJFEAESFgoSUFJPRFVDVF9LSU5EX0dPT0RTEAISFgoSUFJPRFVDVF9LSU5EX01FRElBEAMysAIKDkNhdGFsb2dTZXJ2aWNlElYKC0dldFByb2R1Y3RzEiIuY29vcmRpbmF0b3IudjEuR2V0UHJvZHVjdHNSZXF1ZXN0GiMuY29vcmRpbmF0b3IudjEuR2V0UHJvZHVjdHNSZXNwb25zZRJlChBHZXRQcm9kdWN0SW1hZ2VzEicuY29vcmRpbmF0b3IudjEuR2V0UHJvZHVjdEltYWdlc1JlcXVlc3QaKC5jb29yZGluYXRvci52MS5HZXRQcm9kdWN0SW1hZ2VzUmVzcG9uc2USXwoOU2VhcmNoUHJvZHVjdHMSJS5jb29yZGluYXRvci52MS5TZWFyY2hQcm9kdWN0c1JlcXVlc3QaJi5jb29yZGluYXRvci52MS5TZWFyY2hQcm9kdWN0c1Jlc3BvbnNlYgZwcm90bzM");
 
 /**
  * ---------------------------------------------------------------------------
@@ -595,7 +666,10 @@ export const GetProductsResponseSchema: GenMessage<GetProductsResponse> = /*@__P
  * A product with no displayable derivative is simply absent, as is one whose
  * every image a display restriction withholds from this caller (DISPLAY
  * RESTRICTIONS). Withheld rows are dropped before the page is cut, so no page
- * is shorter for them.
+ * is shorter for them. With known, pages are cut only between heads and a
+ * head the client holds may be named in unchanged_head_ids instead of being
+ * sent (LIST VERSIONS); a head absent from both is absent as above, never
+ * unchanged.
  * ---------------------------------------------------------------------------
  *
  * @generated from message coordinator.v1.GetProductImagesRequest
@@ -619,6 +693,15 @@ export type GetProductImagesRequest = Message<"coordinator.v1.GetProductImagesRe
    * @generated from field: string page_token = 3;
    */
   pageToken: string;
+
+  /**
+   * The lists the client holds, each with the version it came with (LIST
+   * VERSIONS). Rule F bounds it. Empty: the server pages as before 0.11.0
+   * (rule B).
+   *
+   * @generated from field: repeated coordinator.v1.KnownImageList known = 4;
+   */
+  known: KnownImageList[];
 };
 
 /**
@@ -643,6 +726,16 @@ export type GetProductImagesResponse = Message<"coordinator.v1.GetProductImagesR
    * @generated from field: string next_page_token = 2;
    */
   nextPageToken: string;
+
+  /**
+   * Heads named in known whose list for this caller still has the known
+   * version (LIST VERSIONS rule D): the client keeps the list it holds. A
+   * head absent from both this and products is absent, never unchanged
+   * (rule C).
+   *
+   * @generated from field: repeated string unchanged_head_ids = 3;
+   */
+  unchangedHeadIds: string[];
 };
 
 /**
@@ -669,6 +762,14 @@ export type ProductImages = Message<"coordinator.v1.ProductImages"> & {
    * @generated from field: repeated coordinator.v1.ProductImage images = 2;
    */
   images: ProductImage[];
+
+  /**
+   * The version of this list as sent (LIST VERSIONS rule A). Empty when the
+   * list spans pages or the server sets none.
+   *
+   * @generated from field: string version = 3;
+   */
+  version: string;
 };
 
 /**
@@ -1058,6 +1159,38 @@ export const ImageTierSchema: GenMessage<ImageTier> = /*@__PURE__*/
 
 /**
  * ---------------------------------------------------------------------------
+ * KnownImageList — one list the client holds and the version it came with
+ * (LIST VERSIONS, 0.11.0). Declared last so the messages already shipped keep
+ * their place in the generated descriptor.
+ * ---------------------------------------------------------------------------
+ *
+ * @generated from message coordinator.v1.KnownImageList
+ */
+export type KnownImageList = Message<"coordinator.v1.KnownImageList"> & {
+  /**
+   * As GetProductImagesRequest.head_ids names the head.
+   *
+   * @generated from field: string head_id = 1;
+   */
+  headId: string;
+
+  /**
+   * ProductImages.version, exactly as it came with the list the client holds.
+   *
+   * @generated from field: string version = 2;
+   */
+  version: string;
+};
+
+/**
+ * Describes the message coordinator.v1.KnownImageList.
+ * Use `create(KnownImageListSchema)` to create a new message.
+ */
+export const KnownImageListSchema: GenMessage<KnownImageList> = /*@__PURE__*/
+  messageDesc(file_coordinator_v1_catalog, 16);
+
+/**
+ * ---------------------------------------------------------------------------
  * ProductKind — what a product is, for the client's own use of it (0.5.0).
  *
  * The spine's source classifies every item under a category of its own (MFC:
@@ -1120,6 +1253,10 @@ export const ProductKindSchema: GenEnum<ProductKind> = /*@__PURE__*/
  *   * a display restriction withholds an image or a mask from the caller ->
  *     OK, the image or mask absent and the restriction not named (DISPLAY
  *     RESTRICTIONS).
+ *   * a known entry that breaks LIST VERSIONS rule F (more than 200 entries,
+ *     a head_id not in head_ids, a duplicate, or a version empty, over 64
+ *     characters or outside printable ASCII) -> INVALID_ARGUMENT, before any
+ *     spine call.
  *   * spine unreachable -> UNAVAILABLE. Every call is a pure read and may be
  *     retried freely.
  *   * SearchProducts -> UNIMPLEMENTED until served.
