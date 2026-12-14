@@ -1,12 +1,17 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { OLD_CATALOG_DESC, OLD_CATALOG_SHA256, oldMessage, oldMessageNames } from './support/catalog-v0.10.0.js';
 import { describe, expect, it } from 'vitest';
-import { ScalarType, create, equals, fromBinary, fromJson, toBinary, toJson } from '@bufbuild/protobuf';
+import { ScalarType, create, equals, fromBinary, fromJson, toBinary, toJson, type DescField } from '@bufbuild/protobuf';
 import {
   CatalogService,
   ContactBandSchema,
   ImageMaskSchema,
   ImageTierSchema,
+  KnownImageListSchema,
   ProductImageSchema,
+  ProductImagesSchema,
+  file_coordinator_v1_catalog,
   GetProductImagesRequestSchema,
   GetProductImagesResponseSchema,
   GetProductsRequestSchema,
@@ -17,6 +22,7 @@ import {
   ProductKindSchema,
   SearchProductsRequestSchema,
   SearchProductsResponseSchema,
+  type KnownImageList,
 } from '../src/index.js';
 
 const SURVIVOR = '5b0c7c7e-2f1d-4c1e-9a1b-3c4d5e6f7a8b';
@@ -290,6 +296,145 @@ describe('ImageTier (0.8.0): the sized tiers of a derivative and of its mask', (
     })));
     expect(decoded.tiers).toEqual([]);
     expect(decoded.mask?.tiers).toEqual([]);
+  });
+});
+
+describe('Image list versions (0.11.0): known, version and unchanged_head_ids, additive', () => {
+  const field = (schema: { fields: readonly { name: string }[] }, name: string) => schema.fields.find((f) => f.name === name) as DescField;
+  const OTHER = '9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+
+  it('adds GetProductImagesRequest.known at 4, a repeated KnownImageList, after the fields already shipped', () => {
+    expect(GetProductImagesRequestSchema.fields.map((f) => [f.name, f.number])).toEqual([['head_ids', 1], ['page_size', 2], ['page_token', 3], ['known', 4]]);
+    const known = field(GetProductImagesRequestSchema, 'known');
+    expect([known.fieldKind, known.fieldKind === 'list' ? known.listKind : undefined]).toEqual(['list', 'message']);
+    expect(known.fieldKind === 'list' ? known.message : undefined).toBe(KnownImageListSchema);
+  });
+
+  it('declares KnownImageList as head_id 1 and version 2, both plain strings', () => {
+    const entry: KnownImageList = create(KnownImageListSchema, { headId: SURVIVOR, version: '1.x' });
+    expect([entry.headId, entry.version]).toEqual([SURVIVOR, '1.x']);
+    expect(KnownImageListSchema.typeName).toBe('coordinator.v1.KnownImageList');
+    expect(KnownImageListSchema.fields.map((f) => [f.name, f.number, f.fieldKind, f.scalar, f.proto.proto3Optional])).toEqual([
+      ['head_id', 1, 'scalar', ScalarType.STRING, false],
+      ['version', 2, 'scalar', ScalarType.STRING, false],
+    ]);
+  });
+
+  it('adds ProductImages.version at 3, a plain string, and GetProductImagesResponse.unchanged_head_ids at 3, a repeated string', () => {
+    expect(ProductImagesSchema.fields.map((f) => [f.name, f.number])).toEqual([['head_id', 1], ['images', 2], ['version', 3]]);
+    const version = field(ProductImagesSchema, 'version');
+    expect([version.fieldKind, version.fieldKind === 'scalar' ? version.scalar : undefined, version.proto.proto3Optional]).toEqual(['scalar', ScalarType.STRING, false]);
+    expect(GetProductImagesResponseSchema.fields.map((f) => [f.name, f.number])).toEqual([['products', 1], ['next_page_token', 2], ['unchanged_head_ids', 3]]);
+    const unchanged = field(GetProductImagesResponseSchema, 'unchanged_head_ids');
+    expect([unchanged.fieldKind, unchanged.fieldKind === 'list' ? unchanged.listKind : undefined, unchanged.fieldKind === 'list' ? unchanged.scalar : undefined]).toEqual(['list', 'scalar', ScalarType.STRING]);
+  });
+
+  it('declares KnownImageList last, so every message already shipped keeps its place in the generated descriptor', () => {
+    expect(file_coordinator_v1_catalog.messages.map((m) => m.name)).toEqual([
+      'ProductRef', 'SourceItem', 'CardText', 'ProductCard', 'PriceHeadline', 'GetProductsRequest', 'GetProductsResponse',
+      'GetProductImagesRequest', 'GetProductImagesResponse', 'ProductImages', 'ProductImage', 'ImageMask', 'ContactBand',
+      'SearchProductsRequest', 'SearchProductsResponse', 'ImageTier', 'KnownImageList',
+    ]);
+  });
+
+  it('round-trips a versioned request and a page with a version and unchanged heads, over binary and JSON', () => {
+    const req = create(GetProductImagesRequestSchema, {
+      headIds: [SURVIVOR, OTHER],
+      pageSize: 200,
+      pageToken: 'opaque',
+      known: [{ headId: SURVIVOR, version: '1.AAECAwQFBgcICQoLDA0ODw' }, { headId: OTHER, version: '1.Dw4NDAsKCQgHBgUEAwIBAA' }],
+    });
+    const res = create(GetProductImagesResponseSchema, {
+      products: [{ headId: SURVIVOR, images: [{ derivativeId: 'b'.repeat(64), primary: true }], version: '1.ZmZmZmZmZmZmZmZmZmZmZg' }],
+      unchangedHeadIds: [OTHER],
+      nextPageToken: '',
+    });
+    for (const [schema, msg] of [[GetProductImagesRequestSchema, req], [GetProductImagesResponseSchema, res]] as const) {
+      const s = schema as typeof GetProductImagesResponseSchema;
+      const m = msg as typeof res;
+      expect(equals(s, m, fromBinary(s, toBinary(s, m))), s.typeName).toBe(true);
+      expect(equals(s, m, fromJson(s, toJson(s, m))), s.typeName).toBe(true);
+    }
+    expect(toJson(GetProductImagesRequestSchema, req)).toMatchObject({ known: [{ headId: SURVIVOR, version: '1.AAECAwQFBgcICQoLDA0ODw' }, { headId: OTHER }] });
+    expect(toJson(GetProductImagesResponseSchema, res)).toMatchObject({ products: [{ headId: SURVIVOR, version: '1.ZmZmZmZmZmZmZmZmZmZmZg' }], unchangedHeadIds: [OTHER] });
+  });
+
+});
+
+describe('Image list versions, rule G: mixed builds against the v0.10.0 descriptor as shipped', () => {
+  // The OLD build is v0.10.0's own generated descriptor (tests/support), not the
+  // new schema with fields left unset, so these pass only if the new fields are
+  // really additive on the wire.
+  type Plain = Record<string, unknown>;
+  const OLD_REQ = oldMessage('GetProductImagesRequest');
+  const OLD_RES = oldMessage('GetProductImagesResponse');
+  const OTHER = '9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+  const LENIENT = { ignoreUnknownFields: true };
+  const newRequest = () => create(GetProductImagesRequestSchema, {
+    headIds: [SURVIVOR, OTHER], pageSize: 200, pageToken: 'opaque', known: [{ headId: OTHER, version: '1.Dw4NDAsKCQgHBgUEAwIBAA' }],
+  });
+  const newResponse = () => create(GetProductImagesResponseSchema, {
+    products: [{ headId: SURVIVOR, images: [{ derivativeId: 'b'.repeat(64), primary: true, width: 600 }], version: '1.ZmZmZmZmZmZmZmZmZmZmZg' }],
+    unchangedHeadIds: [OTHER],
+    nextPageToken: 'next',
+  });
+  const oldView = (m: Plain) => {
+    const products = (m.products as Plain[] | undefined)?.map((p) => ({
+      headId: p.headId,
+      images: (p.images as Plain[]).map((i) => [i.derivativeId, i.primary, i.width]),
+      version: p.version,
+    }));
+    return { headIds: m.headIds, pageSize: m.pageSize, pageToken: m.pageToken, known: m.known, products, nextPageToken: m.nextPageToken, unchangedHeadIds: m.unchangedHeadIds };
+  };
+
+  it('uses the v0.10.0 descriptor verbatim: its hash, its messages, and none of the new fields', () => {
+    expect(createHash('sha256').update(OLD_CATALOG_DESC).digest('hex')).toBe(OLD_CATALOG_SHA256);
+    expect(oldMessageNames()).not.toContain('KnownImageList');
+    expect(OLD_REQ.fields.map((f) => f.name)).toEqual(['head_ids', 'page_size', 'page_token']);
+    expect(OLD_RES.fields.map((f) => f.name)).toEqual(['products', 'next_page_token']);
+    expect(oldMessage('ProductImages').fields.map((f) => f.name)).toEqual(['head_id', 'images']);
+  });
+
+  it('an OLD server reads a new request with known, over binary and lenient JSON, as the plain request it always served', () => {
+    const req = newRequest();
+    for (const decoded of [
+      fromBinary(OLD_REQ, toBinary(GetProductImagesRequestSchema, req)) as unknown as Plain,
+      fromJson(OLD_REQ, toJson(GetProductImagesRequestSchema, req), LENIENT) as unknown as Plain,
+    ]) {
+      expect(oldView(decoded)).toMatchObject({ headIds: [SURVIVOR, OTHER], pageSize: 200, pageToken: 'opaque', known: undefined });
+    }
+  });
+
+  it('an OLD client reads a new page, over binary and lenient JSON, with every image intact and the new fields ignored', () => {
+    const res = newResponse();
+    for (const decoded of [
+      fromBinary(OLD_RES, toBinary(GetProductImagesResponseSchema, res)) as unknown as Plain,
+      fromJson(OLD_RES, toJson(GetProductImagesResponseSchema, res), LENIENT) as unknown as Plain,
+    ]) {
+      expect(oldView(decoded)).toEqual(expect.objectContaining({
+        products: [{ headId: SURVIVOR, images: [['b'.repeat(64), true, 600]], version: undefined }],
+        nextPageToken: 'next',
+        unchangedHeadIds: undefined,
+      }));
+    }
+  });
+
+  it('a NEW client reads an OLD server\'s page as no versions and nothing unchanged, and an OLD request as no known (versioned mode off)', () => {
+    const oldPage = create(OLD_RES, { products: [{ headId: SURVIVOR, images: [{ derivativeId: 'b'.repeat(64), primary: true }] }], nextPageToken: '' } as never);
+    for (const decoded of [
+      fromBinary(GetProductImagesResponseSchema, toBinary(OLD_RES, oldPage)),
+      fromJson(GetProductImagesResponseSchema, toJson(OLD_RES, oldPage)),
+    ]) {
+      expect(decoded.products.map((p) => [p.headId, p.images.length, p.version])).toEqual([[SURVIVOR, 1, '']]);
+      expect(decoded.unchangedHeadIds).toEqual([]);
+    }
+    const oldReq = create(OLD_REQ, { headIds: [SURVIVOR], pageSize: 50 } as never);
+    expect(fromBinary(GetProductImagesRequestSchema, toBinary(OLD_REQ, oldReq)).known).toEqual([]);
+  });
+
+  it('pins the known limit: a STRICT JSON reader (protobuf-es default) of the old build rejects the new fields, so rule G rests on Connect\'s lenient parse', () => {
+    expect(() => fromJson(OLD_REQ, toJson(GetProductImagesRequestSchema, newRequest()))).toThrow(/known/);
+    expect(() => fromJson(OLD_RES, toJson(GetProductImagesResponseSchema, newResponse()))).toThrow(/version|unchanged/);
   });
 });
 
