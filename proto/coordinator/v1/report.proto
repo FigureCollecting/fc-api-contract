@@ -1,0 +1,215 @@
+// ============================================================================
+// coordinator.v1 — error reports from the app.
+//
+// When the app hits a failure it does not expect, it may send one report of
+// it, with the user's consent, so the failure can be found in the server's
+// logs and joined to the requests around it. A report says WHAT failed and
+// WHERE in the app's own code, never what the user was doing it to.
+//
+// NO FREE TEXT. Every field is an enum, a bounded number, a bool or a string
+// of a fixed shape. A report never carries an error message, a URL, a query,
+// a function name or anything the user typed: those are where a figure name,
+// a search term, a barcode or an email address would ride. The four strings
+// are checked against their shapes, and validateClientReport() in this
+// package is the one check of a report (validateSubmitRequest() of the whole
+// request): the client runs it before it sends and the server runs it on
+// what it receives, so both agree on what is valid. It returns null or one
+// fixed rule id (REPORT_RULES): report.unknown_field when the request, the
+// report or a frame carries a field this file does not have, else the first
+// broken rule in field-number order.
+//
+// SHAPE LIMITS. A shape check cannot tell a value that merely fits a shape
+// from a real one, so all four string fields rely on the client:
+//   report_id  letters or digits taken from data fit (R5B0C7C7E). The
+//              client sets it only from mintReportId().
+//   build_id   hex taken from an id fits (sha-9f86d08). The client sets it
+//              only from its build constant.
+//   asset      a name shaped like an email or a figure name with its other
+//              characters made underscores, a barcode, or a uuid or EAN-8
+//              in the hash slot all fit. The client checks each frame
+//              against the list of chunks its own build emitted and leaves
+//              out any other.
+//   traces     hex taken from a uuid, an account id or a padded barcode
+//              fits a trace id. The client sends only trace ids it minted
+//              itself for the signed-in account.
+//
+// THE FIELDS AND THEIR BOUNDS (the validator enforces each one):
+//   report_id     ^R[0-9A-HJKMNP-TV-Z]{8}$ (R and 8 Crockford base32
+//                 characters) with at least one letter after the R, so the
+//                 body is never an 8-digit run that reads as an EAN-8.
+//                 mintReportId() draws it from a CSPRNG; isReportId() checks.
+//   kind          set, a known value.
+//   error_class   set, a known value: the class the failure was thrown as.
+//   connect_code  set, a known value: NONE when the failure is not an RPC
+//                 error; values 1 to 16 are the Connect codes by number.
+//   http_status   0 or 100 to 599 (0: no HTTP response).
+//   route         set, a known value: the app screen the failure happened on.
+//   frames        at most 10 frames, the innermost first, each one of the
+//                 app's own bundled files: asset matches
+//                 ^assets/[A-Za-z0-9_]{1,30}-[A-Za-z0-9_-]{8}\.js$ (the name
+//                 the bundler emits), line and col 1 to 9,999,999. A frame of
+//                 any other file is left out, never sent with its URL.
+//   traces        at most 8 traces, each a W3C trace id (isTraceId()): the
+//                 ids of the requests that led up to the failure.
+//   build_id      ^(sha-[0-9a-f]{7}(-next)?|dev)$, the app build.
+//   online        whether the device said it was online.
+//   device        set, a known value.
+//   minute        epoch minutes when the failure happened, from 15 days
+//                 before to 1 day after the server's clock (21,600 and
+//                 1,440 minutes).
+//   repeats       at most 999: how many more times the same failure happened
+//                 before the report was sent.
+//
+// ON THE SERVER. Submit is a signed-in call like any other. The server:
+//   1. decodes ReportService with ignoreUnknownFields: false (Connect's
+//      default is true, which drops an unknown JSON key unseen) and runs
+//      validateSubmitRequest() on every request. It answers a request that
+//      fails INVALID_ARGUMENT with a fixed message, the same for every rule,
+//      and writes one line with the rule id; it never echoes, logs or traces
+//      the bytes of a rejected report. An unknown field, in JSON or binary,
+//      is rejected too.
+//   2. answers RESOURCE_EXHAUSTED past its limits (per device, per account
+//      and overall), and writes one line naming only which limit.
+//   3. writes one line per accepted report from the allow-listed log keys
+//      (README: Error reports), built by reportLogFields(), never by printing
+//      the message. reportLogFields() is called only on the report of a
+//      request validateSubmitRequest() accepted, since it checks nothing
+//      itself. A repeat of a report_id the same account sent is answered OK
+//      and logged once. A report stays valid for 16 days (the
+//      minute window), so the server keeps each report_id it has seen for
+//      at least 16 days.
+// The response is empty.
+//
+// ON A CLIENT. A report is sent only with the user's consent. A failed
+// Submit is never itself reported, so a report cannot cause another. After
+// RESOURCE_EXHAUSTED or INVALID_ARGUMENT the client does not resend the same
+// report.
+// ============================================================================
+syntax = "proto3";
+
+package coordinator.v1;
+
+// What raised the failure in the app.
+enum ReportKind {
+  REPORT_KIND_UNSPECIFIED = 0;
+  // An uncaught error (window "error").
+  REPORT_KIND_WINDOW_ERROR = 1;
+  // A rejected promise nothing handled (window "unhandledrejection").
+  REPORT_KIND_UNHANDLED_REJECTION = 2;
+  // An error a React error boundary caught while rendering.
+  REPORT_KIND_RENDER = 3;
+  // A sync pass that ended in an error.
+  REPORT_KIND_SYNC_PASS = 4;
+  // An RPC that failed.
+  REPORT_KIND_RPC = 5;
+}
+
+// The class the failure was thrown as.
+enum ReportErrorClass {
+  REPORT_ERROR_CLASS_UNSPECIFIED = 0;
+  REPORT_ERROR_CLASS_ERROR = 1;
+  REPORT_ERROR_CLASS_TYPE_ERROR = 2;
+  REPORT_ERROR_CLASS_RANGE_ERROR = 3;
+  REPORT_ERROR_CLASS_REFERENCE_ERROR = 4;
+  REPORT_ERROR_CLASS_SYNTAX_ERROR = 5;
+  REPORT_ERROR_CLASS_EVAL_ERROR = 6;
+  REPORT_ERROR_CLASS_URI_ERROR = 7;
+  REPORT_ERROR_CLASS_AGGREGATE_ERROR = 8;
+  // The app's own sign-in and network errors.
+  REPORT_ERROR_CLASS_AUTH_REQUIRED_ERROR = 9;
+  REPORT_ERROR_CLASS_RELOAD_REQUIRED_ERROR = 10;
+  REPORT_ERROR_CLASS_NETWORK_ERROR = 11;
+  REPORT_ERROR_CLASS_LOGIN_ERROR = 12;
+  REPORT_ERROR_CLASS_ENROLMENT_ERROR = 13;
+  // The sync engine's protocol error (the server answered something it must not).
+  REPORT_ERROR_CLASS_PROTOCOL_ERROR = 14;
+  // An RPC error; connect_code says which.
+  REPORT_ERROR_CLASS_CONNECT_ERROR = 15;
+  // A browser DOMException (a storage quota, an aborted request).
+  REPORT_ERROR_CLASS_DOM_EXCEPTION = 16;
+  // Anything else, a thrown non-Error included.
+  REPORT_ERROR_CLASS_OTHER = 17;
+}
+
+// The Connect error code, by the same numbers (Connect protocol), plus NONE.
+enum ReportConnectCode {
+  REPORT_CONNECT_CODE_UNSPECIFIED = 0;
+  REPORT_CONNECT_CODE_CANCELED = 1;
+  REPORT_CONNECT_CODE_UNKNOWN = 2;
+  REPORT_CONNECT_CODE_INVALID_ARGUMENT = 3;
+  REPORT_CONNECT_CODE_DEADLINE_EXCEEDED = 4;
+  REPORT_CONNECT_CODE_NOT_FOUND = 5;
+  REPORT_CONNECT_CODE_ALREADY_EXISTS = 6;
+  REPORT_CONNECT_CODE_PERMISSION_DENIED = 7;
+  REPORT_CONNECT_CODE_RESOURCE_EXHAUSTED = 8;
+  REPORT_CONNECT_CODE_FAILED_PRECONDITION = 9;
+  REPORT_CONNECT_CODE_ABORTED = 10;
+  REPORT_CONNECT_CODE_OUT_OF_RANGE = 11;
+  REPORT_CONNECT_CODE_UNIMPLEMENTED = 12;
+  REPORT_CONNECT_CODE_INTERNAL = 13;
+  REPORT_CONNECT_CODE_UNAVAILABLE = 14;
+  REPORT_CONNECT_CODE_DATA_LOSS = 15;
+  REPORT_CONNECT_CODE_UNAUTHENTICATED = 16;
+  // The failure is not an RPC error.
+  REPORT_CONNECT_CODE_NONE = 17;
+}
+
+// The app screen the failure happened on.
+enum ReportRoute {
+  REPORT_ROUTE_UNSPECIFIED = 0;
+  REPORT_ROUTE_COLLECTION = 1;
+  REPORT_ROUTE_DISCOVER = 2;
+  REPORT_ROUTE_STATS = 3;
+  REPORT_ROUTE_PROFILE = 4;
+  REPORT_ROUTE_SETTINGS = 5;
+  REPORT_ROUTE_IMPORT = 6;
+  REPORT_ROUTE_REVIEW = 7;
+  REPORT_ROUTE_PRIVACY = 8;
+  REPORT_ROUTE_CALLBACK = 9;
+  REPORT_ROUTE_FIGURE = 10;
+  REPORT_ROUTE_OTHER = 11;
+}
+
+// The kind of device, from the browser.
+enum ReportDevice {
+  REPORT_DEVICE_UNSPECIFIED = 0;
+  REPORT_DEVICE_IOS_SAFARI = 1;
+  REPORT_DEVICE_ANDROID_CHROME = 2;
+  REPORT_DEVICE_DESKTOP = 3;
+  REPORT_DEVICE_OTHER = 4;
+}
+
+// One stack frame in one of the app's own bundled files. No function name.
+message ReportFrame {
+  string asset = 1;
+  uint32 line = 2;
+  uint32 col = 3;
+}
+
+// One report. Every field name is also a log key, prefixed "report_"
+// (README: Error reports); adding a field adds a key.
+message ClientReport {
+  string report_id = 1;
+  ReportKind kind = 2;
+  ReportErrorClass error_class = 3;
+  ReportConnectCode connect_code = 4;
+  uint32 http_status = 5;
+  ReportRoute route = 6;
+  repeated ReportFrame frames = 7;
+  repeated string traces = 8;
+  string build_id = 9;
+  bool online = 10;
+  ReportDevice device = 11;
+  uint32 minute = 12;
+  uint32 repeats = 13;
+}
+
+message SubmitRequest {
+  ClientReport report = 1;
+}
+
+message SubmitResponse {}
+
+service ReportService {
+  rpc Submit(SubmitRequest) returns (SubmitResponse);
+}

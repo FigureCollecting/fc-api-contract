@@ -1,11 +1,11 @@
 // coordinator.v1 — the client-facing wire contract.
 //
 // Wire types are generated from proto/ by protoc-gen-es and re-exported here.
-// The hand-written helpers (version, hlc, sync-vocabulary, origin-trace) exist
-// because the merge token's grammar, the facet-key grammar and the form of
-// origin_trace are part of the contract: the coordinator and every client must
-// order and validate them identically, and golden/version-vectors.json and
-// golden/key-vectors.json are the shared tests. UI helpers stay in fc-shared.
+// The hand-written helpers (version, hlc, sync-vocabulary, origin-trace, report)
+// exist because the merge token's grammar, the facet-key grammar, the form of
+// origin_trace and the rules of an error report are part of the contract: the
+// coordinator and every client must order and validate them identically, and
+// the golden vectors are the shared tests. UI helpers stay in fc-shared.
 
 export {
   CompareRequestSchema,
@@ -188,3 +188,39 @@ export type {
 } from './sync-vocabulary.js';
 
 export { isTraceId } from './origin-trace.js';
+
+export {
+  ClientReportSchema,
+  ReportFrameSchema,
+  SubmitRequestSchema,
+  SubmitResponseSchema,
+  ReportKind,
+  ReportKindSchema,
+  ReportErrorClass,
+  ReportErrorClassSchema,
+  ReportConnectCode,
+  ReportConnectCodeSchema,
+  ReportRoute,
+  ReportRouteSchema,
+  ReportDevice,
+  ReportDeviceSchema,
+  ReportService,
+  file_coordinator_v1_report,
+} from './gen/coordinator/v1/report_pb.js';
+export type { ClientReport, ReportFrame, SubmitRequest, SubmitResponse } from './gen/coordinator/v1/report_pb.js';
+
+export {
+  MAX_REPORT_FRAMES,
+  MAX_REPORT_REPEATS,
+  MAX_REPORT_TRACES,
+  REPORT_LOG_KEYS,
+  REPORT_MINUTE_FUTURE,
+  REPORT_MINUTE_PAST,
+  REPORT_RULES,
+  isReportId,
+  mintReportId,
+  reportLogFields,
+  validateClientReport,
+  validateSubmitRequest,
+} from './report.js';
+export type { ReportLogFields, ReportRule } from './report.js';

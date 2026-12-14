@@ -1,0 +1,14 @@
+{
+  "$comment": "User data a report must never carry (report.proto NO FREE TEXT). Each canary is placed in every ClientReport field. In an enum, number or bool field it cannot be decoded at all; in report_id, traces, build_id and a frame asset validateClientReport rejects it. A value made to fit a SHAPE still passes: a barcode or a word fits an asset name, and hex derived from an id fits a trace id. Keeping such values out of asset and traces is the client's job, and no validator can do it. `repeat` builds a value of `value` repeated that many times.",
+  "canaries": [
+    { "name": "an email address", "value": "collector@example.com" },
+    { "name": "a JAN barcode", "value": "4549660123456" },
+    { "name": "a figure name in Japanese", "value": "初音ミク 1/7スケール フィギュア" },
+    { "name": "a figure name in English", "value": "Hatsune Miku 1/7 Scale Figure" },
+    { "name": "a search term", "value": "rem wedding" },
+    { "name": "an app URL with an id and a query", "value": "/figure/123?q=x" },
+    { "name": "a sub-shaped uuid", "value": "5b0c7c7e-2f1d-4c1e-9a1b-3c4d5e6f7a8b" },
+    { "name": "a sub-shaped 64-hex hash", "value": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" },
+    { "name": "1001 characters", "value": "a", "repeat": 1001 }
+  ]
+}
