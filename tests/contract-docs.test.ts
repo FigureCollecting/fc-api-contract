@@ -1180,7 +1180,8 @@ describe('report.proto (0.12.0)', () => {
     expect(text).toMatch(/INVALID_ARGUMENT with a fixed message/);
     expect(text).toMatch(/never echoes, logs or traces the bytes of a rejected report/);
     expect(text).toMatch(/RESOURCE_EXHAUSTED/);
-    expect(text).toMatch(/A repeat of a report_id the same account sent is answered OK and logged once/);
+    expect(text).toMatch(/A repeat of a report_id from the same signed-in device is answered OK and logged once/);
+    expect(text).not.toMatch(/the same account sent/);
   });
 
   it('tells a client never to report a failed Submit', () => {
@@ -1215,7 +1216,8 @@ describe('report.proto (0.12.0)', () => {
 
   it('bounds minute 15 days back and 1 day ahead, and tells the server how long to remember a report_id', () => {
     expect(text).toMatch(/from 15 days before to 1 day after the server's clock/);
-    expect(text).toMatch(/keeps each report_id it has seen for at least 16 days/);
+    expect(text).toMatch(/The server keeps each report_id it has seen for at least 16 days while it runs; a restart or a second server process may log one repeat/);
+    expect(text).not.toMatch(/for the life of the process/);
   });
 
   it('states every bound the validator enforces', () => {
@@ -1283,6 +1285,14 @@ describe('README: error reports (0.12.0)', () => {
     expect(text).toMatch(/`build_id` only from its build constant/);
     expect(text).toMatch(/only files its own build emitted/);
     expect(text).toMatch(/only trace ids it minted itself for the signed-in account/);
+  });
+
+  it('says how long the server keeps a report_id, the same as report.proto', () => {
+    const text = section().replace(/\s+/g, ' ');
+    expect(text).toMatch(/A repeat of a report_id from the same signed-in device is answered OK and logged once/);
+    expect(text).not.toMatch(/the same account sent/);
+    expect(text).toMatch(/The server keeps each report_id it has seen for at least 16 days while it runs; a restart or a second server process may log one repeat/);
+    expect(text).not.toMatch(/for the life of the process/);
   });
 
   it('says unknown fields are rejected and the server must not use Connect\'s lenient default', () => {
