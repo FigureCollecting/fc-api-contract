@@ -1,6 +1,6 @@
 {
   "name": "@figurecollecting/fc-api-contract",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "coordinator.v1: the CLIENT-facing wire contract served by fc-coordinator. CompareService (the spine read.v1 CompareResult carried verbatim), SyncService (the SyncEvent plus Delta/Push/Status), CatalogService (ProductCard reads), ImportService (MFC export import) and ReportService (the app's error reports). Generated TypeScript is committed and published, with the version and facet-key helpers, golden version and key vectors and payload JSON Schemas both sides test against.",
   "license": "UNLICENSED",
   "type": "module",
