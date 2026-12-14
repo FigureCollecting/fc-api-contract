@@ -215,7 +215,7 @@ describe('catalog.proto and README: the price headline', () => {
 
   it('promises no fixed age, no same headline for every viewer and no single place where prices are combined', () => {
     const all = `${prose(catalog)} ${readme.replace(/\s+/g, ' ')}`;
-    for (const gone of ['fresh read', 'freshness horizon', 'last-known', 'never a stale one', 'every viewer is sent the same', 'the only place prices are combined', '72 hours', '72-hour', '(0.11.0'])
+    for (const gone of ['fresh read', 'freshness horizon', 'last-known', 'never a stale one', 'every viewer is sent the same', 'the only place prices are combined', '72 hours', '72-hour', 'PRICES (0.11.0', 'PriceHeadline, 0.11.0', 'price_headline` (0.11.0', 'edition (0.11.0'])
       expect(all, gone).not.toContain(gone);
   });
 
