@@ -74,10 +74,11 @@
 //      (README: Error reports), built by reportLogFields(), never by printing
 //      the message. reportLogFields() is called only on the report of a
 //      request validateSubmitRequest() accepted, since it checks nothing
-//      itself. A repeat of a report_id the same account sent is answered OK
-//      and logged once. A report stays valid for 16 days (the
-//      minute window), so the server keeps each report_id it has seen for
-//      at least 16 days.
+//      itself. A repeat of a report_id from the same signed-in device is
+//      answered OK and logged once. A report stays valid for 16 days (the
+//      minute window). The server keeps each report_id it has seen for
+//      at least 16 days while it runs; a restart or a second server
+//      process may log one repeat.
 // The response is empty.
 //
 // ON A CLIENT. A report is sent only with the user's consent. A failed

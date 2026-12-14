@@ -290,7 +290,9 @@ from `REPORT_RULES`. A field the contract does not have is rejected (`report.unk
 in binary, so the server decodes with `ignoreUnknownFields: false`, not Connect's lenient default.
 `golden/report-vectors.json` holds a valid and an invalid case for every rule, binary bodies included,
 and `golden/report-canaries.json` the user data no field may carry. `mintReportId()` draws a report id
-from a CSPRNG; `isReportId()` checks one.
+from a CSPRNG; `isReportId()` checks one. A repeat of a report_id from the same signed-in device is answered OK and
+logged once. A report stays valid for 16 days (the minute window). The server keeps each report_id it has seen
+for at least 16 days while it runs; a restart or a second server process may log one repeat.
 
 A shape check cannot tell a value made to fit a shape from a real one, so all four string fields rely on
 the app. Letters or digits taken from data fit a report id, and hex taken from an id fits a build id, so
