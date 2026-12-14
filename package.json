@@ -1,7 +1,7 @@
 {
   "name": "@figurecollecting/fc-api-contract",
   "version": "0.11.0",
-  "description": "coordinator.v1: the CLIENT-facing wire contract served by fc-coordinator. CompareService (the spine read.v1 CompareResult carried verbatim), SyncService (the SyncEvent plus Delta/Push/Status), CatalogService (ProductCard reads) and ImportService (MFC export import). Generated TypeScript is committed and published, with the version and facet-key helpers, golden version and key vectors and payload JSON Schemas both sides test against.",
+  "description": "coordinator.v1: the CLIENT-facing wire contract served by fc-coordinator. CompareService (the spine read.v1 CompareResult carried verbatim), SyncService (the SyncEvent plus Delta/Push/Status), CatalogService (ProductCard reads), ImportService (MFC export import) and ReportService (the app's error reports). Generated TypeScript is committed and published, with the version and facet-key helpers, golden version and key vectors and payload JSON Schemas both sides test against.",
   "license": "UNLICENSED",
   "type": "module",
   "repository": {
@@ -23,6 +23,7 @@
     "./proto/coordinator/v1/sync.proto": "./proto/coordinator/v1/sync.proto",
     "./proto/coordinator/v1/catalog.proto": "./proto/coordinator/v1/catalog.proto",
     "./proto/coordinator/v1/import.proto": "./proto/coordinator/v1/import.proto",
+    "./proto/coordinator/v1/report.proto": "./proto/coordinator/v1/report.proto",
     "./golden/version-vectors.json": "./golden/version-vectors.json",
     "./golden/key-vectors.json": "./golden/key-vectors.json",
     "./golden/import-vectors.json": "./golden/import-vectors.json",
@@ -30,6 +31,8 @@
     "./golden/photo-pick-vectors.json": "./golden/photo-pick-vectors.json",
     "./golden/account-pref-vectors.json": "./golden/account-pref-vectors.json",
     "./golden/price-headline-vectors.json": "./golden/price-headline-vectors.json",
+    "./golden/report-vectors.json": "./golden/report-vectors.json",
+    "./golden/report-canaries.json": "./golden/report-canaries.json",
     "./schemas/*": "./schemas/*",
     "./package.json": "./package.json"
   },

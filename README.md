@@ -79,11 +79,13 @@ proto/coordinator/v1/compare.proto   Compare pass-through (spine read.v1, carrie
 proto/coordinator/v1/sync.proto      SyncEvent + Delta / Push / Status, version and facet-key grammar
 proto/coordinator/v1/catalog.proto   ProductCard reads: GetProducts / GetProductImages / SearchProducts
 proto/coordinator/v1/import.proto    ImportMfcExport
+proto/coordinator/v1/report.proto    ReportService.Submit: the app's error reports
 src/gen/                             generated TypeScript — COMMITTED, never hand-edited
 src/index.ts                         re-export barrel
 src/version.ts, src/hlc.ts           version grammar, comparator, HLC
 src/sync-vocabulary.ts               facet-key grammar and builders, occurrence statuses, REJECTED reason codes
 src/origin-trace.ts                  the form of SyncEvent.origin_trace (isTraceId)
+src/report.ts                        validateClientReport, mintReportId, isReportId, the report log keys
 golden/version-vectors.json          version cases every implementation tests against
 golden/key-vectors.json              facet-key and MFC-id cases every implementation tests against
 golden/import-vectors.json           replayed server scenarios, re-imports and review cases (R1-R8)
@@ -91,6 +93,8 @@ golden/display-vectors.json          display restriction cases: scope, level and
 golden/photo-pick-vectors.json       photo pick pushes (valid, bad id, DELETE), what is shown, and last-writer-wins orders
 golden/account-pref-vectors.json     theme, case look and recent searches: pushes and last-writer-wins orders per family
 golden/price-headline-vectors.json   card price headlines: from, range, none, stale at fresh_until, malformed
+golden/report-vectors.json           error reports: valid ones and one per broken rule, with its rule id
+golden/report-canaries.json          user data no report field may carry
 schemas/                             JSON Schemas for the facet payloads, one per family, closed forever
 scripts/buf-breaking.sh              buf breaking against the previous v* tag
 scripts/schema-growth.ts             no published payload schema gains a property
@@ -273,6 +277,52 @@ identity: the server clears it before it records or compares a batch, so a retry
 it is still a replay. A server built before 0.7.0 drops the unknown field only over JSON (over binary it keeps
 it and would compare it), so a client that sets it pushes JSON. `isTraceId()` checks the form, so the client
 that mints the id and the server that logs it agree on which values are malformed.
+
+## Error reports
+
+`ReportService.Submit` (0.12.0, additive: a new file, nothing else moved) carries one `ClientReport`: what
+failed in the app and where in its own bundled code, with the trace ids of the requests that led up to it.
+It has no free text. Every field is an enum, a bounded number, a bool or a string of a fixed shape
+(`report.proto` lists each bound), so a figure name, a search term, a barcode or an email has no field
+to ride in. `validateClientReport()` is the one check, run by the app before it sends and by the server
+on what it receives; it returns null or the first broken rule's id from `REPORT_RULES`.
+`golden/report-vectors.json` holds a valid and an invalid case for every rule, and
+`golden/report-canaries.json` the user data no field may carry. A shape check cannot tell a value made
+to fit a shape from a real one (a barcode fits an asset name's characters), so keeping runtime text out
+of `frames.asset` is the app's job. `mintReportId()` draws a report id from a CSPRNG; `isReportId()`
+checks one.
+
+The validator is hand-written rather than protovalidate annotations. An annotated proto embeds
+`buf/validate/validate.proto`: in `@bufbuild/protovalidate` 1.3.2 its descriptor module alone is
+15,273 bytes gzipped (85,367 raw), and the runtime's own modules another 50,297 bytes gzipped before
+its CEL and RE2 dependencies, against an 8 KB budget for the app.
+
+**Log keys (frozen).** The server writes an accepted report as one line whose keys are `report_` + the
+field name, and two keys of its own. `report_id` is already prefixed, so it is not prefixed twice. Each
+list is printed as one JSON string: `report_frames` as a list of `{"asset","line","col"}` objects,
+`report_traces` as a list of trace ids. Enum values are logged by name without their prefix
+(`SYNC_PASS`). A key is added only with a new field; none is renamed or reused. Type: `s` string,
+`n` number, `b` bool.
+
+| Key | Type | Value |
+|---|---|---|
+| `report_id` | s | `ClientReport.report_id` |
+| `report_kind` | s | `kind` |
+| `report_error_class` | s | `error_class` |
+| `report_connect_code` | s | `connect_code` |
+| `report_http_status` | n | `http_status` |
+| `report_route` | s | `route` |
+| `report_frames` | s | `frames`, one JSON string |
+| `report_traces` | s | `traces`, one JSON string |
+| `report_build_id` | s | `build_id` |
+| `report_online` | b | `online` |
+| `report_device` | s | `device` |
+| `report_minute` | n | `minute` |
+| `report_repeats` | n | `repeats` |
+| `report_rule` | s | on a rejected report only: the rule id from `REPORT_RULES` |
+| `report_limit` | s | on a limited report only: `device`, `account` or `global` |
+
+`REPORT_LOG_KEYS` exports the same 15 keys in this order.
 
 ## Two doctrines the messages encode
 

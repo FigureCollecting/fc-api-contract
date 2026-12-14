@@ -1157,4 +1157,93 @@ describe('package', () => {
       expect(pkg.exports, key).toHaveProperty([key]);
     }
   });
+
+  it('ships and exports report.proto and the report vectors and canaries (0.12.0)', () => {
+    for (const key of ['./proto/coordinator/v1/report.proto', './golden/report-vectors.json', './golden/report-canaries.json']) {
+      expect(pkg.exports, key).toHaveProperty([key]);
+    }
+    expect(pkg.description).toMatch(/ReportService/);
+  });
+});
+
+describe('report.proto (0.12.0)', () => {
+  const report = read('proto/coordinator/v1/report.proto');
+  const text = prose(report);
+
+  it('allows no free text: every string has a fixed shape and no field carries a message, a URL or a function name', () => {
+    expect(text).toMatch(/NO FREE TEXT/);
+    expect(text).toMatch(/never carries an error message, a URL, a query, a function name or anything the user typed/);
+    expect(text).toMatch(/validateClientReport\(\)/);
+  });
+
+  it('states what the server does with a report: one line from the allow-listed keys, the rule id only on a reject, never the bytes', () => {
+    expect(text).toMatch(/INVALID_ARGUMENT with a fixed message/);
+    expect(text).toMatch(/never echoes, logs or traces the bytes of a rejected report/);
+    expect(text).toMatch(/RESOURCE_EXHAUSTED/);
+    expect(text).toMatch(/a repeat of a report_id the same account sent is answered OK and logged once/);
+  });
+
+  it('tells a client never to report a failed Submit', () => {
+    expect(text).toMatch(/A failed Submit is never itself reported/);
+  });
+
+  it('states every bound the validator enforces', () => {
+    for (const bound of [
+      /\^R\[0-9A-HJKMNP-TV-Z\]\{8\}\$/,
+      /at least one letter/,
+      /at most 10 frames/,
+      /at most 8 traces/,
+      /\^assets\/\[A-Za-z0-9_\]\{1,30\}-\[A-Za-z0-9_-\]\{8\}\\\.js\$/,
+      /1 to 9,999,999/,
+      /0 or 100 to 599/,
+      /\^\(sha-\[0-9a-f\]\{7\}\(-next\)\?\|dev\)\$/,
+      /within 15 days/,
+      /at most 999/,
+    ]) {
+      expect(text).toMatch(bound);
+    }
+  });
+});
+
+describe('README: error reports (0.12.0)', () => {
+  const section = () => readme.slice(readme.indexOf('## Error reports'), readme.indexOf('## Two doctrines'));
+
+  it('lists the 15 frozen log keys with their types, in order, and nothing else', () => {
+    const rows = [...section().matchAll(/^\| `(report_[a-z_]+)` \| ([snb]) \|/gm)].map((m) => [m[1], m[2]]);
+    expect(rows).toEqual([
+      ['report_id', 's'],
+      ['report_kind', 's'],
+      ['report_error_class', 's'],
+      ['report_connect_code', 's'],
+      ['report_http_status', 'n'],
+      ['report_route', 's'],
+      ['report_frames', 's'],
+      ['report_traces', 's'],
+      ['report_build_id', 's'],
+      ['report_online', 'b'],
+      ['report_device', 's'],
+      ['report_minute', 'n'],
+      ['report_repeats', 'n'],
+      ['report_rule', 's'],
+      ['report_limit', 's'],
+    ]);
+  });
+
+  it('says the keys are frozen, why report_id is not prefixed twice, and how lists print', () => {
+    const text = section().replace(/\s+/g, ' ');
+    expect(text).toMatch(/frozen/);
+    expect(text).toMatch(/`report_id` is already prefixed, so it is not prefixed twice/);
+    expect(text).toMatch(/one JSON string/);
+  });
+
+  it('records the protovalidate measurement behind the hand-written validator', () => {
+    expect(section().replace(/\s+/g, ' ')).toMatch(/protovalidate/);
+  });
+
+  it('lists report.proto and the report goldens in the layout', () => {
+    expect(readme).toMatch(/proto\/coordinator\/v1\/report\.proto +ReportService\.Submit/);
+    expect(readme).toMatch(/golden\/report-vectors\.json/);
+    expect(readme).toMatch(/golden\/report-canaries\.json/);
+    expect(readme).toMatch(/src\/report\.ts/);
+  });
 });
