@@ -127,7 +127,10 @@
 //      0x7E), compared byte for byte, never parsed and never computed by a
 //      client. The server sets it on a head only when the head's WHOLE list
 //      for this caller is in this response: a head whose list spans pages
-//      carries none on any page. An empty version means none. A server may
+//      carries none on any page. A head that appears in products on more
+//      than one page of a batch has no version the client may keep, whatever
+//      a page carried: the client stores none for it and names it in no
+//      known. An empty version means none. A server may
 //      leave any head without one; the client then holds no version for
 //      that list and names it in no known. Versions are issued with or
 //      without known, so a client that holds none can start.
@@ -136,7 +139,11 @@
 //      exactly as before 0.11.0, and a head may span pages whatever its
 //      size. With known, the server cuts pages only between heads, and
 //      splits a head across pages only when its list is too large for one
-//      response; a split head carries no version. A head whose current
+//      response; a split head carries no version. page_size stays the most
+//      image rows a page carries, with known or without: a head is too large
+//      for one response when its list has more image rows than the page size
+//      (page_size after the server's default and cap), and only then is it
+//      split. A head whose current
 //      version equals its known version is named in unchanged_head_ids, on
 //      exactly one page of the batch, and its images are not sent: it is in
 //      products on no page of the batch. So with known a page may carry
@@ -155,7 +162,12 @@
 //   D. A head is named unchanged only when known names it with exactly that
 //      version and the list the server would send this caller now has that
 //      version. Unchanged means the list the client holds with that version
-//      IS the fresh list, every image of it kept. An answer that names a
+//      IS the fresh list, every image of it kept. unchanged_head_ids names a
+//      head exactly as ProductImages.head_id names it: the head the requested
+//      id resolves to (ER REDIRECTS), which is the id the client sent when it
+//      names heads as ProductCard.head_id does. A known entry whose head_id
+//      resolves to another head (a merged id) is never answered unchanged:
+//      that head is answered in full. An answer that names a
 //      head unchanged although known did not name it, or names a head both
 //      unchanged and in products, is a fault: the client treats the batch
 //      as failed and changes nothing it holds.
@@ -458,7 +470,8 @@ message GetProductImagesResponse {
   string next_page_token = 2;
 
   // Heads named in known whose list for this caller still has the known
-  // version (LIST VERSIONS rule D): the client keeps the list it holds. A
+  // version (LIST VERSIONS rule D), named as ProductImages.head_id names a
+  // head: the client keeps the list it holds. A
   // head absent from both this and products is absent, never unchanged
   // (rule C).
   repeated string unchanged_head_ids = 3;

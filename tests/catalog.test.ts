@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { OLD_CATALOG_DESC, OLD_CATALOG_SHA256, oldMessage, oldMessageNames } from './support/catalog-v0.10.0.js';
 import { describe, expect, it } from 'vitest';
 import { ScalarType, create, equals, fromBinary, fromJson, toBinary, toJson, type DescField } from '@bufbuild/protobuf';
 import {
@@ -357,13 +359,82 @@ describe('Image list versions (0.11.0): known, version and unchanged_head_ids, a
     expect(toJson(GetProductImagesResponseSchema, res)).toMatchObject({ products: [{ headId: SURVIVOR, version: '1.ZmZmZmZmZmZmZmZmZmZmZg' }], unchangedHeadIds: [OTHER] });
   });
 
-  it('decodes an answer from a server built before 0.11.0 as no versions and nothing unchanged (rule G)', () => {
-    const old = fromBinary(GetProductImagesResponseSchema, toBinary(GetProductImagesResponseSchema, create(GetProductImagesResponseSchema, {
-      products: [{ headId: SURVIVOR, images: [{ derivativeId: 'b'.repeat(64), primary: true }] }],
-    })));
-    expect(old.products[0]?.version).toBe('');
-    expect(old.unchangedHeadIds).toEqual([]);
-    expect(fromJson(GetProductImagesRequestSchema, { headIds: [SURVIVOR] }).known).toEqual([]);
+});
+
+describe('Image list versions, rule G: mixed builds against the v0.10.0 descriptor as shipped', () => {
+  // The OLD build is v0.10.0's own generated descriptor (tests/support), not the
+  // new schema with fields left unset, so these pass only if the new fields are
+  // really additive on the wire.
+  type Plain = Record<string, unknown>;
+  const OLD_REQ = oldMessage('GetProductImagesRequest');
+  const OLD_RES = oldMessage('GetProductImagesResponse');
+  const OTHER = '9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+  const LENIENT = { ignoreUnknownFields: true };
+  const newRequest = () => create(GetProductImagesRequestSchema, {
+    headIds: [SURVIVOR, OTHER], pageSize: 200, pageToken: 'opaque', known: [{ headId: OTHER, version: '1.Dw4NDAsKCQgHBgUEAwIBAA' }],
+  });
+  const newResponse = () => create(GetProductImagesResponseSchema, {
+    products: [{ headId: SURVIVOR, images: [{ derivativeId: 'b'.repeat(64), primary: true, width: 600 }], version: '1.ZmZmZmZmZmZmZmZmZmZmZg' }],
+    unchangedHeadIds: [OTHER],
+    nextPageToken: 'next',
+  });
+  const oldView = (m: Plain) => {
+    const products = (m.products as Plain[] | undefined)?.map((p) => ({
+      headId: p.headId,
+      images: (p.images as Plain[]).map((i) => [i.derivativeId, i.primary, i.width]),
+      version: p.version,
+    }));
+    return { headIds: m.headIds, pageSize: m.pageSize, pageToken: m.pageToken, known: m.known, products, nextPageToken: m.nextPageToken, unchangedHeadIds: m.unchangedHeadIds };
+  };
+
+  it('uses the v0.10.0 descriptor verbatim: its hash, its messages, and none of the new fields', () => {
+    expect(createHash('sha256').update(OLD_CATALOG_DESC).digest('hex')).toBe(OLD_CATALOG_SHA256);
+    expect(oldMessageNames()).not.toContain('KnownImageList');
+    expect(OLD_REQ.fields.map((f) => f.name)).toEqual(['head_ids', 'page_size', 'page_token']);
+    expect(OLD_RES.fields.map((f) => f.name)).toEqual(['products', 'next_page_token']);
+    expect(oldMessage('ProductImages').fields.map((f) => f.name)).toEqual(['head_id', 'images']);
+  });
+
+  it('an OLD server reads a new request with known, over binary and lenient JSON, as the plain request it always served', () => {
+    const req = newRequest();
+    for (const decoded of [
+      fromBinary(OLD_REQ, toBinary(GetProductImagesRequestSchema, req)) as unknown as Plain,
+      fromJson(OLD_REQ, toJson(GetProductImagesRequestSchema, req), LENIENT) as unknown as Plain,
+    ]) {
+      expect(oldView(decoded)).toMatchObject({ headIds: [SURVIVOR, OTHER], pageSize: 200, pageToken: 'opaque', known: undefined });
+    }
+  });
+
+  it('an OLD client reads a new page, over binary and lenient JSON, with every image intact and the new fields ignored', () => {
+    const res = newResponse();
+    for (const decoded of [
+      fromBinary(OLD_RES, toBinary(GetProductImagesResponseSchema, res)) as unknown as Plain,
+      fromJson(OLD_RES, toJson(GetProductImagesResponseSchema, res), LENIENT) as unknown as Plain,
+    ]) {
+      expect(oldView(decoded)).toEqual(expect.objectContaining({
+        products: [{ headId: SURVIVOR, images: [['b'.repeat(64), true, 600]], version: undefined }],
+        nextPageToken: 'next',
+        unchangedHeadIds: undefined,
+      }));
+    }
+  });
+
+  it('a NEW client reads an OLD server\'s page as no versions and nothing unchanged, and an OLD request as no known (versioned mode off)', () => {
+    const oldPage = create(OLD_RES, { products: [{ headId: SURVIVOR, images: [{ derivativeId: 'b'.repeat(64), primary: true }] }], nextPageToken: '' } as never);
+    for (const decoded of [
+      fromBinary(GetProductImagesResponseSchema, toBinary(OLD_RES, oldPage)),
+      fromJson(GetProductImagesResponseSchema, toJson(OLD_RES, oldPage)),
+    ]) {
+      expect(decoded.products.map((p) => [p.headId, p.images.length, p.version])).toEqual([[SURVIVOR, 1, '']]);
+      expect(decoded.unchangedHeadIds).toEqual([]);
+    }
+    const oldReq = create(OLD_REQ, { headIds: [SURVIVOR], pageSize: 50 } as never);
+    expect(fromBinary(GetProductImagesRequestSchema, toBinary(OLD_REQ, oldReq)).known).toEqual([]);
+  });
+
+  it('pins the known limit: a STRICT JSON reader (protobuf-es default) of the old build rejects the new fields, so rule G rests on Connect\'s lenient parse', () => {
+    expect(() => fromJson(OLD_REQ, toJson(GetProductImagesRequestSchema, newRequest()))).toThrow(/known/);
+    expect(() => fromJson(OLD_RES, toJson(GetProductImagesResponseSchema, newResponse()))).toThrow(/version|unchanged/);
   });
 });
 

@@ -664,7 +664,7 @@ describe('catalog.proto: image list versions (0.11.0)', () => {
     expect(a).toContain('Versions are issued with or without known, so a client that holds none can start.');
   });
 
-  it('B: versioned mode only when the request carries known (orchestrator ruling Q2 a), whole heads, unchanged heads not sent', () => {
+  it('B: versioned mode only when the request carries known (orchestrator ruling 2026-12-14), whole heads, unchanged heads not sent', () => {
     const b = rule('B');
     expect(b).toContain('VERSIONED MODE only when the request carries known (at least one entry; orchestrator ruling 2026-12-14): without it the server pages exactly as before 0.11.0, and a head may span pages whatever its size.');
     expect(b).toContain('With known, the server cuts pages only between heads, and splits a head across pages only when its list is too large for one response; a split head carries no version.');
@@ -719,11 +719,49 @@ describe('catalog.proto: image list versions (0.11.0)', () => {
     const req = prose(catalog.slice(catalog.indexOf('message GetProductImagesRequest {'), catalog.indexOf('message GetProductImagesResponse {')));
     expect(req).toContain('The lists the client holds, each with the version it came with (LIST VERSIONS). Rule F bounds it. Empty: the server pages as before 0.11.0 (rule B).');
     const res = prose(catalog.slice(catalog.indexOf('message GetProductImagesResponse {'), catalog.indexOf('message ProductImages {')));
-    expect(res).toContain('Heads named in known whose list for this caller still has the known version (LIST VERSIONS rule D): the client keeps the list it holds. A head absent from both this and products is absent, never unchanged (rule C).');
+    expect(res).toContain('Heads named in known whose list for this caller still has the known version (LIST VERSIONS rule D), named as ProductImages.head_id names a head: the client keeps the list it holds. A head absent from both this and products is absent, never unchanged (rule C).');
     const list = prose(catalog.slice(catalog.indexOf('message ProductImages {'), catalog.indexOf('// One derivative the client may show.')));
     expect(list).toContain('The version of this list as sent (LIST VERSIONS rule A). Empty when the list spans pages or the server sets none.');
     const known = prose(catalog.slice(catalog.indexOf('// KnownImageList')));
     expect(known).toContain('KnownImageList — one list the client holds and the version it came with (LIST VERSIONS, 0.11.0). Declared last so the messages already shipped keep their place in the generated descriptor.');
+  });
+
+  it('A: a head sent on more than one page of a batch has no version the client may keep, on any page', () => {
+    expect(rule('A')).toContain('A head that appears in products on more than one page of a batch has no version the client may keep, whatever a page carried: the client stores none for it and names it in no known.');
+  });
+
+  it('B: page_size stays the most image rows a page carries, and defines "too large for one response"', () => {
+    expect(rule('B')).toContain("page_size stays the most image rows a page carries, with known or without: a head is too large for one response when its list has more image rows than the page size (page_size after the server's default and cap), and only then is it split.");
+  });
+
+  it('D: unchanged_head_ids names a head as ProductImages.head_id does, and a merged id is never answered unchanged', () => {
+    const d = rule('D');
+    expect(d).toContain('unchanged_head_ids names a head exactly as ProductImages.head_id names it: the head the requested id resolves to (ER REDIRECTS), which is the id the client sent when it names heads as ProductCard.head_id does.');
+    expect(d).toContain('A known entry whose head_id resolves to another head (a merged id) is never answered unchanged: that head is answered in full.');
+  });
+
+  it('rule C: no clause in catalog.proto or the README links absence with unchanged except the approved ones, all of which deny it', () => {
+    // Every clause (cut at . ; :) that speaks of a head being absent, left out,
+    // missing, omitted or not in a list AND of unchanged must be one of these.
+    // An added clause, or an edit inside one, that reads absence as unchanged
+    // is a new clause, so it goes red here even when every rule above still
+    // holds word for word.
+    const approved = [
+      'A head it leaves out is absent, never unchanged.',
+      'ABSENCE IS NEVER UNCHANGED.',
+      'A head absent from both products and unchanged_head_ids on every page of a complete batch means what it meant before 0.11.0:',
+      'A client never reads absence as unchanged, and a server never leaves out a head to mean unchanged.',
+      'a head absent from both is absent as above, never unchanged.',
+      'A head absent from both this and products is absent, never unchanged (rule C).',
+      '**Absence is never unchanged**:',
+      'a head missing from both `products` and `unchanged_head_ids` in a complete batch has no image this caller may be shown, as before.',
+    ];
+    const absenceTerm = /\b(absent|absence|left out|leaves? out|leaving out|missing|omit\w*|not in|not listed|not named)\b/i;
+    const clauses = [prose(catalog), readme.replace(/\s+/g, ' ')]
+      .flatMap((text) => text.split(/(?<=[.;:]) /))
+      .map((c) => c.trim())
+      .filter((c) => absenceTerm.test(c) && /unchanged/i.test(c));
+    expect(clauses).toEqual(approved);
   });
 });
 
