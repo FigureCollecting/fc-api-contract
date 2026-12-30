@@ -80,6 +80,7 @@ proto/coordinator/v1/sync.proto      SyncEvent + Delta / Push / Status, version 
 proto/coordinator/v1/catalog.proto   ProductCard reads: GetProducts / GetProductImages / SearchProducts
 proto/coordinator/v1/import.proto    ImportMfcExport
 proto/coordinator/v1/report.proto    ReportService.Submit: the app's error reports
+proto/coordinator/v1/curation.proto  CurationService: correct the height of a product, and undo it
 src/gen/                             generated TypeScript — COMMITTED, never hand-edited
 src/index.ts                         re-export barrel
 src/version.ts, src/hlc.ts           version grammar, comparator, HLC
@@ -333,6 +334,27 @@ is never a print of the message. A key is added only with a new field; none is r
 | `report_limit` | s | on a limited report only: `device`, `account` or `global` |
 
 `REPORT_LOG_KEYS` exports the same 15 keys in this order.
+
+## Corrected heights
+
+`CurationService` and `ProductCard.height_corrected` (0.13.0, additive: a new file and field 18, nothing moved)
+let the few people who hold the right to correct sizes correct the height of a product, for every user, and take
+the last change back. `curation.proto` states each rule at its field; what a client needs to know:
+
+- **Draw it as typed.** When `height_corrected` is true, a person entered `height_mm`: the client draws exactly
+  that height and reads nothing into it. The field is unset otherwise and never false on the wire.
+- **The server knows who.** No request names a person. `GetCapabilities` is only for showing the button; the
+  right is asked again on every call, and everybody without an explicit yes gets `PERMISSION_DENIED` with the
+  same text whatever the reason.
+- **One `request_id` per save, kept over every retry.** After `UNAVAILABLE`, `DEADLINE_EXCEEDED` or no answer at
+  all the change may have been made: repeat only with the same `request_id`, which never makes it twice.
+- **`FAILED_PRECONDITION` means it was changed elsewhere.** Nothing was written: read again with `GetHeight` and
+  show what stands there now.
+- **Not failures:** an absent `card` (the change was made, read the card again) and an empty `change_id` (the
+  same height already stood there as a correction).
+
+A caret does not reach a new minor version below 1.0.0 (`^0.12.0` stops before `0.13.0`), so a consumer raises
+the version by hand.
 
 ## Two doctrines the messages encode
 

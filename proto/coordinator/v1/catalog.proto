@@ -324,6 +324,14 @@ message ProductCard {
   // The card's price (PriceHeadline, 0.10.0). PRICES above says what an absent
   // one means.
   optional PriceHeadline price_headline = 17;
+
+  // True when height_mm is a correction: a height a person entered, which wins
+  // over every source (curation.proto, 0.13.0). The client then draws exactly
+  // height_mm and reads nothing into it: it does not take the number for
+  // centimetres and does not shrink the figure to what its picture allows.
+  // Unset otherwise, and always when height_mm is unset; the server never sends
+  // false. It says nothing about width_mm and depth_mm.
+  optional bool height_corrected = 18;
 }
 
 // ---------------------------------------------------------------------------

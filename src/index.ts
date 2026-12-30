@@ -112,6 +112,33 @@ export type {
 } from './gen/coordinator/v1/import_pb.js';
 
 export {
+  GetCapabilitiesRequestSchema,
+  GetCapabilitiesResponseSchema,
+  HeightOrigin,
+  HeightOriginSchema,
+  HeightRecordSchema,
+  GetHeightRequestSchema,
+  GetHeightResponseSchema,
+  SetHeightRequestSchema,
+  SetHeightResponseSchema,
+  UndoHeightRequestSchema,
+  UndoHeightResponseSchema,
+  CurationService,
+  file_coordinator_v1_curation,
+} from './gen/coordinator/v1/curation_pb.js';
+export type {
+  GetCapabilitiesRequest,
+  GetCapabilitiesResponse,
+  HeightRecord,
+  GetHeightRequest,
+  GetHeightResponse,
+  SetHeightRequest,
+  SetHeightResponse,
+  UndoHeightRequest,
+  UndoHeightResponse,
+} from './gen/coordinator/v1/curation_pb.js';
+
+export {
   MAX_FUTURE_SKEW_MS,
   MAX_HLC_COUNTER,
   SERVER_DEVICE_ID,
