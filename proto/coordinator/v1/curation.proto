@@ -1,0 +1,248 @@
+// ============================================================================
+// coordinator.v1 — correct the height of a product, and take the correction
+// back.
+//
+// For the few people who hold the right to correct sizes. A correction is made
+// for the catalogue: every user sees it, once their app next fetches the card.
+//
+// WORDS. Each has one meaning:
+//   height_mm       the height of the product with its base, never the box, in
+//                   whole millimetres (ProductCard.height_mm).
+//   correction      a height a person entered. It wins over every source.
+//   change          one write by SetHeight or UndoHeight, named by its
+//                   change_id.
+//   state           a token for the height as it stands: the value, where it
+//                   comes from and its correction.
+//   expected_state  the state the person was looking at.
+//
+// WHO. The server takes the person from the signed-in session. No request has a
+// field that names one, and none will be added.
+//
+// THE RIGHT is asked on every GetHeight, SetHeight and UndoHeight, before
+// anything else about the request is looked at. Everybody without an explicit
+// yes, also when the question could not be answered, gets PERMISSION_DENIED
+// with one fixed text, the same whatever the reason. GetCapabilities is only
+// for showing the button: its answer gives nobody the right, and a client is
+// ready for PERMISSION_DENIED after a yes.
+//
+// ONE VALUE. SetHeight and UndoHeight change the height of one product and its
+// origin, nothing else: no width, no depth, no other product.
+//
+// ERRORS. A call answered with an error wrote nothing, except where this table
+// says UNKNOWN. This is said of this call only. After a lost answer, an error on
+// the repeat does not say that the first call wrote nothing: read the height
+// again before telling the person anything (GetHeight, or GetProducts after
+// PERMISSION_DENIED).
+//
+//   UNAUTHENTICATED      no signed-in session, as on every call of this package.
+//   PERMISSION_DENIED    no explicit yes (THE RIGHT). Never retry.
+//   INVALID_ARGUMENT     a field is REFUSED (each field says when), or a known
+//                        request_id came with other content. Never retry.
+//   NOT_FOUND            head_id names no product. Never retry.
+//   FAILED_PRECONDITION  expected_state is no longer true, or change_id is not
+//                        the change that can be undone now. Never retry: read
+//                        again with GetHeight and show the person what stands
+//                        there now.
+//   UNAVAILABLE,         UNKNOWN whether the change was made: the answer may
+//   DEADLINE_EXCEEDED,   have been lost after the write. Retry ONLY with the
+//   no answer at all     same request_id and the same content; a new
+//                        request_id could make the change twice.
+//   any other code       UNKNOWN too. Not retried: read again with GetHeight.
+//
+// REFUSED means INVALID_ARGUMENT and nothing written. A refused value is never
+// repaired: not trimmed, not rounded, not clamped. A UUID is the dashed form of
+// 36 characters; the case of its letters does not matter, and the server
+// answers in lowercase.
+// ============================================================================
+
+syntax = "proto3";
+
+package coordinator.v1;
+
+import "coordinator/v1/catalog.proto";
+
+// ---------------------------------------------------------------------------
+// GetCapabilities — what the signed-in person may do, for showing the button.
+// ---------------------------------------------------------------------------
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  // True only on an explicit yes. False when the person may not, and also when
+  // the server could not find out. A client that gets no answer treats it as
+  // false.
+  bool can_correct_height = 1;
+}
+
+// Where the height comes from.
+enum HeightOrigin {
+  // Never sent. A client that meets it, or a value it does not know, treats the
+  // origin as unknown and still shows the height.
+  HEIGHT_ORIGIN_UNSPECIFIED = 0;
+  // There is no height: height_mm is unset.
+  HEIGHT_ORIGIN_NONE = 1;
+  // The height comes from a source, such as a store's page.
+  HEIGHT_ORIGIN_LISTED = 2;
+  // The height is a correction, whichever way the person entered it.
+  HEIGHT_ORIGIN_CORRECTED = 3;
+}
+
+// ---------------------------------------------------------------------------
+// HeightRecord — the height of one product as it stands now, and what this call
+// did.
+// ---------------------------------------------------------------------------
+message HeightRecord {
+  // The product the record is about. The survivor when the id asked for was
+  // merged away, so it can differ from the one sent.
+  string head_id = 1;
+
+  // The height that stands now. Unset means no height is known, never 0.
+  optional uint32 height_mm = 2;
+
+  // Where height_mm comes from. NONE exactly when height_mm is unset.
+  HeightOrigin origin = 3;
+
+  // The state of this record, to be sent back as expected_state. Opaque: 1 to
+  // 64 printable ASCII characters (0x21 to 0x7E), compared byte for byte, never
+  // parsed and never computed by a client. It changes whenever the height, its
+  // source or its correction changes, whoever changed it, and with nothing
+  // else.
+  string state = 4;
+
+  // The change UndoHeight can take back now: the newest SetHeight of this
+  // product that is not undone, as long as nothing else has touched the height
+  // since. Empty when there is none: the client then offers no undo.
+  string undo_change_id = 5;
+
+  // The change THIS call made, or made when its request_id was first sent.
+  // Empty on GetHeight, and when nothing was changed because the same height
+  // already stood there as a correction. An empty change_id is never a failure.
+  // On a repeat it says that the change was made, not that it still stands: show
+  // height_mm of this record, never the number that was typed.
+  string change_id = 6;
+}
+
+// ---------------------------------------------------------------------------
+// GetHeight — read only. May be retried freely.
+// ---------------------------------------------------------------------------
+message GetHeightRequest {
+  // The product. REFUSED when it is not a UUID; NOT_FOUND when no product has
+  // it. The id of a product that was merged away is no error: the survivor is
+  // answered.
+  string head_id = 1;
+}
+
+message GetHeightResponse {
+  // Always set.
+  HeightRecord record = 1;
+}
+
+// ---------------------------------------------------------------------------
+// SetHeight — correct the height of one product.
+//
+// After the right, the checks run in this order, and the first that fails
+// answers:
+//   1. every field on its own (REFUSED);
+//   2. the product (NOT_FOUND, or its survivor);
+//   3. request_id: a repeat is answered here, before expected_state is looked
+//      at, because the first call has changed the state;
+//   4. expected_state (FAILED_PRECONDITION);
+//   5. the same height again: when height_mm already stands there as a
+//      correction, nothing is written and the answer is OK with an empty
+//      change_id. The same number from a source is no correction: that call
+//      writes one.
+// ---------------------------------------------------------------------------
+message SetHeightRequest {
+  // The product to change. REFUSED when it is not a UUID; NOT_FOUND when no
+  // product has it. The id of a product that was merged away is no error: the
+  // survivor is written and answered.
+  string head_id = 1;
+
+  // The height as the person typed it. REFUSED outside 1 to 2500; an unset
+  // field reads as 0 and is REFUSED too. Removing a height is not possible
+  // here.
+  uint32 height_mm = 2;
+
+  // HeightRecord.state as the person last saw it, sent back unchanged. REFUSED
+  // when it is empty. When it is not the state of today, whatever it says:
+  // FAILED_PRECONDITION and nothing written. The client reads again and shows
+  // what stands there now; it never sends the change again by itself with the
+  // new state.
+  string expected_state = 3;
+
+  // Names this one wish of the person, so that a lost answer cannot become a
+  // second change. The client makes a new random UUID for each time the person
+  // saves and keeps it over every retry. REFUSED when it is not a UUID.
+  // THE SAME request_id WITH THE SAME CONTENT writes nothing and answers with
+  // the change_id of the first time and the record of today. The same content
+  // is: the same RPC by the same person, the same product (a merged id and its
+  // survivor are the same) and every other field equal.
+  // THE SAME request_id WITH OTHER CONTENT is REFUSED.
+  // Only a call that made a change is remembered. One that wrote nothing (an
+  // error, or the same height again) is judged afresh when it is repeated.
+  string request_id = 4;
+}
+
+message SetHeightResponse {
+  // Always set: the height as it stands after the call.
+  HeightRecord record = 1;
+
+  // The card of record.head_id, read after the change, as GetProducts would
+  // send it; its requested_as names only the head_id of this request. ABSENT
+  // WHEN IT COULD NOT BE READ, ALTHOUGH THE CHANGE WAS MADE: a missing card is
+  // not a failure. The client then says "saved" and reads the card again with
+  // GetProducts.
+  ProductCard card = 2;
+}
+
+// ---------------------------------------------------------------------------
+// UndoHeight — take back the last change, if nothing has touched the height
+// since.
+//
+// The height, its origin and an older correction are put back exactly as they
+// stood before that change. The change before it can then be undone next. An
+// undo is itself a change with a change_id, but it cannot be undone.
+// The checks run in the order of SetHeight; in step 4 change_id is checked with
+// expected_state, and there is no step 5.
+// ---------------------------------------------------------------------------
+message UndoHeightRequest {
+  // As SetHeightRequest.head_id: REFUSED when it is not a UUID, NOT_FOUND when
+  // no product has it, and a merged id names the survivor.
+  string head_id = 1;
+
+  // The change to take back: HeightRecord.undo_change_id as the person last saw
+  // it. REFUSED when it is not a UUID. When it is not the change that can be
+  // undone now (undone already, not the newest, of another product, or
+  // unknown): FAILED_PRECONDITION and nothing written.
+  string change_id = 2;
+
+  // As SetHeightRequest.expected_state: REFUSED when it is empty,
+  // FAILED_PRECONDITION and nothing written when it is not the state of today.
+  string expected_state = 3;
+
+  // As SetHeightRequest.request_id: a new one for each time the person undoes,
+  // kept over every retry. REFUSED when it is not a UUID. The same one with the
+  // same content writes nothing and answers with the change_id of the first
+  // time and the record of today; with other content it is REFUSED.
+  string request_id = 4;
+}
+
+message UndoHeightResponse {
+  // Always set: the height as it stands after the call.
+  HeightRecord record = 1;
+
+  // As SetHeightResponse.card: absent when it could not be read, although the
+  // change was made. A missing card is not a failure.
+  ProductCard card = 2;
+}
+
+// ---------------------------------------------------------------------------
+// CurationService
+// ---------------------------------------------------------------------------
+service CurationService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  rpc GetHeight(GetHeightRequest) returns (GetHeightResponse);
+  // Repeat safe by request_id.
+  rpc SetHeight(SetHeightRequest) returns (SetHeightResponse);
+  // Repeat safe by request_id.
+  rpc UndoHeight(UndoHeightRequest) returns (UndoHeightResponse);
+}

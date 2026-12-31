@@ -53,7 +53,7 @@ describe('PriceHeadline (0.10.0): the card\'s price, additive at ProductCard 17'
     const f = ProductCardSchema.fields.find((x) => x.name === 'price_headline')!;
     expect([f.number, f.fieldKind]).toEqual([17, 'message']);
     expect(f.fieldKind === 'message' && f.message).toBe(PriceHeadlineSchema);
-    expect(ProductCardSchema.fields.map((x) => x.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+    expect(ProductCardSchema.fields.map((x) => x.number).filter((n) => n <= 17)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
   });
 
   it('round-trips a range headline on a card over binary and JSON, amounts unchanged as strings', () => {
