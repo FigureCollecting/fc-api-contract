@@ -29,7 +29,10 @@
 // origin, nothing else: no width, no depth, no other product.
 //
 // ERRORS. A call answered with an error wrote nothing, except where this table
-// says UNKNOWN.
+// says UNKNOWN. This is said of this call only. After a lost answer, an error on
+// the repeat does not say that the first call wrote nothing: read the height
+// again before telling the person anything (GetHeight, or GetProducts after
+// PERMISSION_DENIED).
 //
 //   UNAUTHENTICATED      no signed-in session, as on every call of this package.
 //   PERMISSION_DENIED    no explicit yes (THE RIGHT). Never retry.
@@ -161,6 +164,8 @@ export type HeightRecord = Message<"coordinator.v1.HeightRecord"> & {
    * The change THIS call made, or made when its request_id was first sent.
    * Empty on GetHeight, and when nothing was changed because the same height
    * already stood there as a correction. An empty change_id is never a failure.
+   * On a repeat it says that the change was made, not that it still stands: show
+   * height_mm of this record, never the number that was typed.
    *
    * @generated from field: string change_id = 6;
    */

@@ -25,7 +25,7 @@
     "./proto/coordinator/v1/import.proto": "./proto/coordinator/v1/import.proto",
     "./proto/coordinator/v1/report.proto": "./proto/coordinator/v1/report.proto",
     "./proto/coordinator/v1/curation.proto": "./proto/coordinator/v1/curation.proto",
-    "./golden/version-vectors.json":"./golden/version-vectors.json",
+    "./golden/version-vectors.json": "./golden/version-vectors.json",
     "./golden/key-vectors.json": "./golden/key-vectors.json",
     "./golden/import-vectors.json": "./golden/import-vectors.json",
     "./golden/display-vectors.json": "./golden/display-vectors.json",

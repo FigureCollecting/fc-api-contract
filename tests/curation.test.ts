@@ -211,6 +211,8 @@ const RULES: [string, () => string, string][] = [
   ['the same height again', () => messageComment('SetHeightRequest'), 'nothing is written and the answer is OK with an empty change_id.'],
   ['an empty change_id', () => fieldComment('HeightRecord', 'change_id'), 'An empty change_id is never a failure.'],
   ['retry only with the same request_id', () => header, 'Retry ONLY with the no answer at all same request_id and the same content'],
+  ['an error on a repeat', () => header, 'This is said of this call only. After a lost answer, an error on the repeat does not say that the first call wrote nothing: read the height again before telling the person anything (GetHeight, or GetProducts after PERMISSION_DENIED).'],
+  ['a repeat shows the height of today', () => fieldComment('HeightRecord', 'change_id'), 'On a repeat it says that the change was made, not that it still stands: show height_mm of this record, never the number that was typed.'],
   ['any other code', () => header, 'any other code UNKNOWN too. Not retried: read again with GetHeight.'],
   ['a missing card after a set', () => fieldComment('SetHeightResponse', 'card'), 'ABSENT WHEN IT COULD NOT BE READ, ALTHOUGH THE CHANGE WAS MADE: a missing card is not a failure.'],
   ['a missing card after an undo', () => fieldComment('UndoHeightResponse', 'card'), 'A missing card is not a failure.'],
